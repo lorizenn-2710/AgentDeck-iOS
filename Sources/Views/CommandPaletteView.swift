@@ -5,6 +5,7 @@ struct CommandPaletteView: View {
     @EnvironmentObject private var webServer: WebDevServerService
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var files: [WorkspaceFileItem] = []
     @FocusState private var searchFocused: Bool
     private var appearance = DeckAppearance()
 
@@ -63,9 +64,8 @@ struct CommandPaletteView: View {
 
     private var filteredFiles: [WorkspaceFileItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let all = container.workspace.listAllFilesRecursive().filter { !$0.isDirectory }
-        if q.isEmpty { return Array(all.prefix(8)) }
-        return Array(all.filter { $0.relativePath.localizedCaseInsensitiveContains(q) }.prefix(12))
+        if q.isEmpty { return Array(files.prefix(8)) }
+        return Array(files.filter { $0.relativePath.localizedCaseInsensitiveContains(q) }.prefix(12))
     }
 
     var body: some View {
@@ -150,7 +150,14 @@ struct CommandPaletteView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .onAppear { searchFocused = true }
+            .task {
+                searchFocused = true
+                let store = container.workspace
+                let snapshot = await Task.detached(priority: .utility) {
+                    store.listAllFilesRecursive().filter { !$0.isDirectory }
+                }.value
+                if !Task.isCancelled { files = snapshot }
+            }
         }
     }
 }

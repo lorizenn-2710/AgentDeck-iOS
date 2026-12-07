@@ -71,3 +71,23 @@ struct HTTPStaticRequest {
         case method = 405
     }
 }
+
+struct HTTPHeaderReader {
+    enum Result {
+        case more, header(Data), reject(Int, headOnly: Bool), closed
+    }
+
+    private var buffered = Data()
+
+    mutating func feed(_ data: Data?, complete: Bool) -> Result {
+        if let data { buffered.append(data) }
+        if let end = buffered.range(of: HTTPStaticRequest.headerEnd),
+           end.upperBound <= HTTPStaticRequest.headerLimit {
+            return .header(Data(buffered[..<end.lowerBound]))
+        }
+        let headOnly = buffered.starts(with: "HEAD ".utf8)
+        if buffered.count >= HTTPStaticRequest.headerLimit { return .reject(431, headOnly: headOnly) }
+        if complete { return buffered.isEmpty ? .closed : .reject(400, headOnly: headOnly) }
+        return .more
+    }
+}

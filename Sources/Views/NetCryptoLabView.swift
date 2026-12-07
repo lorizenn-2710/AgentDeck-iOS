@@ -176,6 +176,7 @@ struct NetCryptoLabView: View {
     // CyberChef / Crypto / Regex
     @State private var chefInput = ""
     @State private var chefOutput = ""
+    @State private var regexTask: Task<Void, Never>?
     @State private var regexPattern = #"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"#
 
     var body: some View {
@@ -200,7 +201,11 @@ struct NetCryptoLabView: View {
         .background(appearance.background)
         .navigationTitle("Net & Crypto Lab")
         .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { stopNetworkTasks() }
+        .onDisappear {
+            stopNetworkTasks()
+            regexTask?.cancel()
+            regexTask = nil
+        }
         .onChange(of: mode) { _, _ in stopNetworkTasks() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { stopNetworkTasks() }
@@ -444,10 +449,19 @@ struct NetCryptoLabView: View {
                         .padding(8)
                         .background(appearance.panel, in: RoundedRectangle(cornerRadius: 8))
                     Button("Match Regex") {
-                        chefOutput = testRegex(pattern: regexPattern, in: chefInput)
+                        let pattern = regexPattern
+                        let input = chefInput
+                        regexTask = Task {
+                            let work = Task.detached(priority: .utility) { Self.testRegex(pattern: pattern, in: input) }
+                            let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+                            guard !Task.isCancelled else { return }
+                            chefOutput = result
+                            regexTask = nil
+                        }
                     }
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.bordered)
+                    .disabled(regexTask != nil)
                 }
 
                 if !chefOutput.isEmpty {
@@ -556,15 +570,27 @@ struct NetCryptoLabView: View {
         return "HEADER:\n\(decodePart(parts[0]))\n\nPAYLOAD:\n\(decodePart(parts[1]))"
     }
 
-    private func testRegex(pattern: String, in text: String) -> String {
+    private nonisolated static func testRegex(pattern: String, in text: String) -> String {
+        guard pattern.utf8.count <= 1_024, text.utf8.count <= 32_768 else {
+            return "Regex limit: 1 KiB pattern and 32 KiB input."
+        }
         do {
-            let rx = try NSRegularExpression(pattern: pattern)
-            let matches = rx.matches(in: text, range: NSRange(text.startIndex..., in: text))
-            if matches.isEmpty { return "(0 matches)" }
-            return matches.enumerated().map { idx, m in
-                let full = Range(m.range, in: text).map { String(text[$0]) } ?? ""
-                return "#\(idx + 1): \(full)"
-            }.joined(separator: "\n")
+            let regex = try NSRegularExpression(pattern: pattern)
+            let limit = ProcessInfo.processInfo.systemUptime + 0.5
+            var matches: [String] = []
+            var timedOut = false
+            regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) { result, _, stop in
+                if Task.isCancelled || ProcessInfo.processInfo.systemUptime >= limit {
+                    timedOut = true
+                    stop.pointee = true
+                    return
+                }
+                guard let result, let range = Range(result.range, in: text) else { return }
+                matches.append("#\(matches.count + 1): \(text[range])")
+                if matches.count >= 100 { stop.pointee = true }
+            }
+            if timedOut { matches.append("Regex exceeded the time limit.") }
+            return matches.isEmpty ? "(0 matches)" : matches.joined(separator: "\n")
         } catch {
             return "Regex error: \(error.localizedDescription)"
         }

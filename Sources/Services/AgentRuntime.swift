@@ -133,8 +133,14 @@ final class AgentRuntime {
                     }
                     let steer = state.records.contains { $0.retrySuppressed == true || $0.outcomeUnknown == true }
                     let system = instruction + (steer ? "\nA repeated or interrupted action has been blocked. Use a different strategy or ask the user." : "")
-                    let frames = try AgentTurnPolicy.select(older: older, active: compacted, user: current,
-                        budget: budget - AgentTurnPolicy.estimatedTokens(definitions) - AgentTurnPolicy.estimatedTokens(system))
+                    let remaining = budget - AgentTurnPolicy.estimatedTokens(definitions) - AgentTurnPolicy.estimatedTokens(system)
+                    let frames: [[String: Any]]
+                    do {
+                        frames = try AgentTurnPolicy.select(older: older, active: compacted, user: current, budget: remaining)
+                    } catch AgentStreamError.contextLimit {
+                        let abbreviated = active.map { AgentTurnPolicy.compact($0, gemini: gemini, outputBytes: 600) }
+                        frames = try AgentTurnPolicy.select(older: older, active: abbreviated, user: current, budget: remaining)
+                    }
                     var body: [String: Any] = gemini
                         ? ["systemInstruction": ["parts": [["text": system]]], "contents": frames]
                         : ["model": model, "messages": [["role": "system", "content": system]] + frames, "stream": true]

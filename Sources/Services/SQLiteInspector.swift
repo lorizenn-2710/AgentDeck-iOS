@@ -1,5 +1,10 @@
 import Foundation
 import SQLite3
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 struct SQLiteQueryResult: Sendable {
     let columns: [String]
@@ -21,7 +26,7 @@ enum SQLiteInspector {
         do {
             try WorkspaceStore.requireRegularFile(url)
             let manager = FileManager.default
-            let canonical = url.standardizedFileURL
+            let canonical = try physicalFileURL(url)
             for suffix in ["-wal", "-shm", "-journal"] {
                 let path = canonical.path + suffix
                 guard (try? manager.destinationOfSymbolicLink(atPath: path)) == nil else {
@@ -45,8 +50,11 @@ enum SQLiteInspector {
                                             attributes: [.posixPermissions: 0o700])
                 scratch = directory
                 database = directory.appendingPathComponent("view.sqlite")
+                let walCopy = directory.appendingPathComponent("view.sqlite-wal")
                 try manager.copyItem(at: canonical, to: database)
-                try manager.copyItem(at: wal, to: directory.appendingPathComponent("view.sqlite-wal"))
+                try manager.copyItem(at: wal, to: walCopy)
+                try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: database.path)
+                try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: walCopy.path)
                 try Task.checkCancellation()
                 guard try dbBefore == metadata(canonical), try walBefore == metadata(wal) else {
                     return fail("The database changed during snapshot. Export a stable copy and try again.")
@@ -56,15 +64,37 @@ enum SQLiteInspector {
             }
         } catch { return fail(error.localizedDescription) }
         var connection: OpaquePointer?
-        // Immutable mode skips WAL replay on some SQLite builds. A private WAL snapshot
-        // can use normal SQLite locking and shared memory without touching the source.
-        let uri = database.absoluteString + (scratch == nil ? "?mode=ro&immutable=1" : "?mode=ro")
-        let code = sqlite3_open_v2(uri, &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_URI, nil)
+        // Immutable mode skips WAL replay. For a private disposable WAL snapshot in 0700 temp storage,
+        // open read-write briefly so Apple libsqlite3 can create -shm, replay -wal, and checkpoint before
+        // locking the connection with PRAGMA query_only=ON.
+        let uri: String
+        let openFlags: Int32
+        do {
+            // Foundation URL normalization can leave /var symlinked on Apple platforms.
+            // SQLite's NOFOLLOW checks every component, so use the physical absolute
+            // path after validating the selected file and its companions.
+            let physical = try physicalFileURL(database)
+            if scratch != nil {
+                uri = physical.absoluteString + "?mode=rw"
+                openFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_URI
+            } else {
+                uri = physical.absoluteString + "?mode=ro&immutable=1"
+                openFlags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_URI
+            }
+        } catch { return fail(error.localizedDescription) }
+        let code = sqlite3_open_v2(uri, &connection, openFlags, nil)
         defer { if let connection { sqlite3_close(connection) } }
         guard code == SQLITE_OK, let db = connection else {
             return fail(connection.map { String(cString: sqlite3_errmsg($0)) } ?? "Could not open SQLite database.")
         }
-        guard sqlite3_exec(db, "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON;",
+        guard sqlite3_exec(db, "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;",
+                           nil, nil, nil) == SQLITE_OK else { return fail(String(cString: sqlite3_errmsg(db))) }
+        if scratch != nil {
+            guard sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil) == SQLITE_OK else {
+                return fail(String(cString: sqlite3_errmsg(db)))
+            }
+        }
+        guard sqlite3_exec(db, "PRAGMA query_only=ON;",
                            nil, nil, nil) == SQLITE_OK else { return fail(String(cString: sqlite3_errmsg(db))) }
         sqlite3_limit(db, SQLITE_LIMIT_ATTACHED, 0)
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 2_097_152)
@@ -147,6 +177,25 @@ enum SQLiteInspector {
         }
 
         return SQLiteQueryResult(columns: columns, rows: rows, error: nil)
+    }
+
+    private static func physicalFileURL(_ url: URL) throws -> URL {
+        try WorkspaceStore.requireRegularFile(url)
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let resolved = path.withUnsafeMutableBufferPointer { buffer -> String? in
+            guard let address = buffer.baseAddress, realpath(url.path, address) != nil else { return nil }
+            return String(cString: address)
+        }
+        let source = url.path
+        #if canImport(Darwin)
+        let systemAlias = source.hasPrefix("/var/") || source.hasPrefix("/tmp/")
+        #else
+        let systemAlias = false
+        #endif
+        guard let resolved, resolved == source || (systemAlias && resolved == "/private" + source) else {
+            throw WorkspaceError.invalidPath
+        }
+        return URL(fileURLWithPath: resolved)
     }
 
     private static func metadata(_ url: URL) throws -> (size: Int, time: Date, inode: UInt64) {

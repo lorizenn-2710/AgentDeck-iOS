@@ -71,6 +71,13 @@ final class AppContainer: ObservableObject {
             loadedAgents.insert(def, at: 0)
         }
 
+        let legacyTools = Set(AgentProfile.fullDeveloperTools).subtracting(AgentProfile.studioTools)
+        for index in loadedAgents.indices where loadedAgents[index].isBuiltIn &&
+            ["codex", "agy", "agent-operator"].contains(loadedAgents[index].id) &&
+            Set(loadedAgents[index].enabledTools) == legacyTools {
+            loadedAgents[index].enabledTools += AgentProfile.studioTools
+        }
+
         let loadedPlugins = ws.loadJSON([JSToolPlugin].self, fileName: "plugins.json") ?? JSToolPlugin.samplePlugins
         let loadedSessions = ws.loadJSON([ChatSession].self, fileName: "sessions.json") ?? []
 

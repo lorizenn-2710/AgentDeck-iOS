@@ -126,6 +126,9 @@ enum VerifyProtocols {
         let selected = try AgentTurnPolicy.select(older: history, active: active, user: user, budget: 400)
         precondition(selected.count == 3 && selected[2]["tool_call_id"] as? String == "test")
         precondition((selected[2]["content"] as? String)?.hasSuffix("ValueError: final exception") == true)
+        let combined = try AgentTurnPolicy.select(older: [], active: active + active, user: user, budget: 900)
+        precondition(combined.count == 5)
+        rejects { _ = try AgentTurnPolicy.select(older: [], active: active + active, user: user, budget: 400) }
         rejects { _ = try AgentTurnPolicy.select(older: history, active: active, user: user, budget: 2) }
 
         let prior = ChatMessage(role: .user, content: "before")
@@ -150,6 +153,22 @@ enum VerifyProtocols {
         rejects { _ = try parse("GET / HTTP/1.1\r\nHost: another.example:8080") }
         rejects { _ = try parse("GET / HTTP/1.1") }
         rejects { _ = try parse("GET / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nTransfer-Encoding: chunked") }
+        var header = HTTPHeaderReader()
+        guard case .more = header.feed(Data("GET / HTTP/1.1\r\nHo".utf8), complete: false),
+              case .more = header.feed(Data("st: 127.0.0.1:8080\r".utf8), complete: false),
+              case .header(let joined) = header.feed(Data("\n\r\n".utf8), complete: false) else {
+            preconditionFailure("Fragmented TCP request was discarded")
+        }
+        let assembled = try HTTPStaticRequest.parse(joined, authorities: allowed)
+        precondition(assembled.method == "GET" && assembled.segments.isEmpty)
+        var incomplete = HTTPHeaderReader()
+        guard case .reject(400, true) = incomplete.feed(Data("HEAD /".utf8), complete: true) else {
+            preconditionFailure("Incomplete header accepted")
+        }
+        var oversized = HTTPHeaderReader()
+        guard case .reject(431, false) = oversized.feed(Data(repeating: 88, count: HTTPStaticRequest.headerLimit), complete: false) else {
+            preconditionFailure("Oversized header accepted")
+        }
         precondition(WebPackageInstaller.source(for: "@scope/example@1.2.3/dist/style.css")?.host == "cdn.jsdelivr.net")
         for url in ["https://other.example/file.js", "../../pkg", "test%2Fabc", "react?foo", "react\n"] {
             precondition(WebPackageInstaller.source(for: url) == nil)

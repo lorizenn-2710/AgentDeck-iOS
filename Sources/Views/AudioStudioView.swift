@@ -11,147 +11,33 @@ struct AudioStudioView: View {
     var body: some View {
         List {
             Section {
-            // Live Recorder Deck
-            VStack(spacing: 14) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(audio.isRecording ? appearance.danger : appearance.accent)
-                            .frame(width: 8, height: 8)
-                        Text(audio.statusMessage)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Picker("STT", selection: $locale) {
-                        Text("VN").tag("vi-VN")
-                        Text("EN").tag("en-US")
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 96)
-                }
-
-                Text(formatDuration(audio.elapsed))
-                    .font(.largeTitle.monospaced().weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(audio.isRecording ? appearance.danger : appearance.text)
-
-                // Live Audio Meter Bar
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(appearance.background)
-                        Capsule()
-                            .fill(audio.isRecording ? appearance.danger : appearance.accent)
-                            .frame(width: max(8, geo.size.width * CGFloat(audio.meterLevel)))
-                            .animation(.linear(duration: 0.09), value: audio.meterLevel)
-                    }
-                }
-                .frame(height: 8)
-
-                Button {
-                    Task {
-                        if audio.isRecording { audio.stopRecording() }
-                        else { _ = await audio.startRecording() }
-                    }
-                } label: {
-                    Label(audio.isRecording ? "Stop & Save Audio" : "Start Background Recording", systemImage: audio.isRecording ? "stop.fill" : "mic.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(audio.isRecording ? appearance.danger : appearance.accent, in: RoundedRectangle(cornerRadius: 12))
-                }
+                recorderDeck
+                if !audio.lastTranscript.isEmpty { transcriptCard }
             }
-            .padding(16)
-            .background(appearance.panel)
-            .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
-
-            if !audio.lastTranscript.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("TRANSCRIPT")
-                            .font(.caption2.monospaced().weight(.bold))
-                            .foregroundStyle(appearance.info)
-                        Spacer()
-                        Button("Copy") { UIPasteboard.general.string = audio.lastTranscript }
-                            .font(.caption2.weight(.semibold))
-                        Button("Send to Agent") {
-                            let text = "Summarize and extract action items from this audio transcript:\n\n\(audio.lastTranscript)"
-                            container.addToAgentDraft(text)
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(appearance.accent)
-                    }
-                    ScrollView {
-                        Text(audio.lastTranscript)
-                            .font(.footnote)
-                            .foregroundStyle(appearance.text)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 90)
-                }
-                .padding(12)
-                .background(appearance.background)
-                .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
-            }
-
-            }
-            .listRowInsets(EdgeInsets())
             .listRowBackground(appearance.panel)
-                Section("Saved Audio Clips (\(audio.clips.count))") {
-                    if audio.clips.isEmpty {
-                        Text("No recordings yet. Background audio recording continues even after locking your iPhone.")
-                            .font(.caption)
+            Section("Saved Audio Clips (\(audio.clips.count))") {
+                if audio.clips.isEmpty {
+                    Text("No recordings yet.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(appearance.panel)
+                }
+                ForEach(audio.clips) { clip in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(clip.fileName)
+                            .font(.subheadline.monospaced().weight(.semibold))
+                            .foregroundStyle(appearance.text)
+                        Text(String(format: "%.1fs · %.2f MB", clip.durationSeconds, Double(clip.sizeBytes) / 1_048_576))
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .listRowBackground(appearance.panel)
-                    } else {
-                        ForEach(audio.clips) { clip in
-                            HStack(spacing: 12) {
-                                Button {
-                                    audio.togglePlayback(for: clip)
-                                } label: {
-                                    Image(systemName: audio.playingClipID == clip.id ? "stop.circle.fill" : "play.circle.fill")
-                                        .font(.title2)
-                                        .foregroundStyle(appearance.accent)
-                                }
-                                .buttonStyle(.borderless)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(clip.fileName)
-                                        .font(.caption.monospaced().weight(.semibold))
-                                        .foregroundStyle(appearance.text)
-                                    Text(String(format: "%.1fs · %.2f MB", clip.durationSeconds, Double(clip.sizeBytes) / 1_048_576.0))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button {
-                                    transcription = Task {
-                                        _ = try? await audio.transcribe(clip, localeIdentifier: locale)
-                                        if !Task.isCancelled { transcription = nil }
-                                    }
-                                } label: {
-                                    Image(systemName: "text.bubble")
-                                        .foregroundStyle(appearance.info)
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(transcription != nil || audio.isTranscribing)
-                                .accessibilityLabel("Transcribe audio")
-
-                                ShareLink(item: clip.url) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                            .listRowBackground(appearance.panel)
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { audio.deleteClip(clip) }
-                            }
-                        }
+                        clipActions(clip)
+                    }
+                    .listRowBackground(appearance.panel)
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { audio.deleteClip(clip) }
                     }
                 }
+            }
         }
         .scrollContentBackground(.hidden)
         .background(appearance.background)
@@ -162,6 +48,96 @@ struct AudioStudioView: View {
             transcription?.cancel()
             transcription = nil
             audio.stopPlayback()
+        }
+    }
+
+    private var recorderDeck: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(audio.statusMessage)
+                .font(.subheadline)
+                .foregroundStyle(audio.isRecording ? appearance.danger : .secondary)
+            Text(formatDuration(audio.elapsed))
+                .font(.largeTitle.monospaced().weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(audio.isRecording ? appearance.danger : appearance.text)
+            ProgressView(value: Double(audio.meterLevel))
+                .tint(audio.isRecording ? appearance.danger : appearance.accent)
+                .accessibilityLabel("Microphone level")
+            Button {
+                Task {
+                    if audio.isRecording { audio.stopRecording() }
+                    else { _ = await audio.startRecording() }
+                }
+            } label: {
+                Label(audio.isRecording ? "Stop & Save Audio" : "Start Background Recording",
+                      systemImage: audio.isRecording ? "stop.fill" : "mic.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .multilineTextAlignment(.center)
+            }
+            .buttonStyle(.borderless)
+            .background(audio.isRecording ? appearance.danger : appearance.accent, in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(.black)
+            Picker("Transcription language", selection: $locale) {
+                Text("Tiếng Việt").tag("vi-VN")
+                Text("English").tag("en-US")
+            }
+        }
+    }
+
+    private var transcriptCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Transcript")
+                .font(.headline)
+                .foregroundStyle(appearance.text)
+            Text(audio.lastTranscript)
+                .font(.body)
+                .textSelection(.enabled)
+            ViewThatFits(in: .horizontal) {
+                HStack { transcriptActions }
+                VStack(alignment: .leading) { transcriptActions }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var transcriptActions: some View {
+        Button("Send to Agent", systemImage: "arrow.up.right") {
+            container.addToAgentDraft("Summarize and extract action items from this audio transcript:\n\n" + audio.lastTranscript)
+        }
+        .buttonStyle(.borderless)
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = audio.lastTranscript }
+            .buttonStyle(.borderless)
+    }
+
+    private func clipActions(_ clip: AudioClipItem) -> some View {
+        HStack(spacing: 16) {
+            Button {
+                audio.togglePlayback(for: clip)
+            } label: {
+                Image(systemName: audio.playingClipID == clip.id ? "stop.circle.fill" : "play.circle.fill")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .disabled(audio.isRecording)
+            .accessibilityLabel(audio.playingClipID == clip.id ? "Stop playback" : "Play audio")
+            Button {
+                transcription = Task {
+                    _ = try? await audio.transcribe(clip, localeIdentifier: locale)
+                    if !Task.isCancelled { transcription = nil }
+                }
+            } label: {
+                Image(systemName: "text.bubble")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .disabled(transcription != nil || audio.isTranscribing)
+            .accessibilityLabel("Transcribe audio")
+            ShareLink(item: clip.url) {
+                Image(systemName: "square.and.arrow.up")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Share clip")
         }
     }
 

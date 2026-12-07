@@ -184,18 +184,16 @@ enum AgentTurnPolicy {
     }
 
     static func select(older: [[[String: Any]]], active: [[[String: Any]]], user: [String: Any], budget: Int) throws -> [[String: Any]] {
-        let newest = active.last ?? []
-        var remaining = budget - estimatedTokens(user) - (newest.isEmpty ? 0 : estimatedTokens(newest))
+        let currentFrames = [user] + active.flatMap { $0 }
+        var remaining = budget - estimatedTokens(currentFrames)
         guard remaining >= 0 else { throw AgentStreamError.contextLimit }
         var selected: [[[String: Any]]] = []
-        for group in (older + active.dropLast()).reversed() {
+        for group in older.reversed() {
             let cost = estimatedTokens(group)
             guard cost <= remaining else { break }
             selected.append(group)
             remaining -= cost
         }
-        let recentCount = min(selected.count, max(0, active.count - 1))
-        return selected.dropFirst(recentCount).reversed().flatMap { $0 } + [user]
-            + selected.prefix(recentCount).reversed().flatMap { $0 } + newest
+        return selected.reversed().flatMap { $0 } + currentFrames
     }
 }

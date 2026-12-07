@@ -314,20 +314,19 @@ private final class StaticHTTPServer: @unchecked Sendable {
         }
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + 15) { [weak self] in self?.finish(id) }
-        receive(id, authorities: authorities, header: Data())
+        receive(id, authorities: authorities, reader: HTTPHeaderReader())
     }
 
     private func finish(_ id: UUID) { connections.removeValue(forKey: id)?.cancel() }
 
-    private func receive(_ id: UUID, authorities: Set<String>, header: Data) {
+    private func receive(_ id: UUID, authorities: Set<String>, reader: HTTPHeaderReader) {
         guard let connection = connections[id] else { return }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4_096) { [weak self] data, _, complete, error in
             guard let self, self.connections[id] != nil else { return }
             guard error == nil else { self.finish(id); return }
-            var buffered = header
-            if let data { buffered.append(data) }
-            if let end = buffered.range(of: HTTPStaticRequest.headerEnd), end.upperBound <= HTTPStaticRequest.headerLimit {
-                let rawHeader = Data(buffered[..<end.lowerBound])
+            var reader = reader
+            switch reader.feed(data, complete: complete) {
+            case .header(let rawHeader):
                 do {
                     let request = try HTTPStaticRequest.parse(rawHeader, authorities: authorities)
                     self.serve(id, request: request)
@@ -335,13 +334,9 @@ private final class StaticHTTPServer: @unchecked Sendable {
                     let code = (error as? HTTPStaticRequest.Rejection)?.rawValue ?? 400
                     self.respond(id, code: code, headOnly: rawHeader.starts(with: "HEAD ".utf8))
                 }
-            } else if buffered.count >= HTTPStaticRequest.headerLimit {
-                self.respond(id, code: 431, headOnly: buffered.starts(with: "HEAD ".utf8))
-            } else if complete {
-                if buffered.isEmpty { self.finish(id) }
-                else { self.respond(id, code: 400, headOnly: buffered.starts(with: "HEAD ".utf8)) }
-            } else {
-                self.receive(id, authorities: authorities, header: buffered)
+            case .reject(let code, let headOnly): self.respond(id, code: code, headOnly: headOnly)
+            case .closed: self.finish(id)
+            case .more: self.receive(id, authorities: authorities, reader: reader)
             }
         }
     }
@@ -400,34 +395,64 @@ private final class StaticHTTPServer: @unchecked Sendable {
             return
         }
         let length = Int(info.st_size)
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        do {
-            let body = head || length == 0 ? Data() : try handle.read(upToCount: length) ?? Data()
-            respond(id, code: 200, mime: Self.mimeType(for: ext), body: body, length: head ? length : nil,
-                    headOnly: head, request: request)
-        } catch {
-            respond(id, code: 500, headOnly: head, request: request)
+        let mime = Self.mimeType(for: ext)
+        if head || length == 0 {
+            respond(id, code: 200, mime: mime, body: Data(), length: length, headOnly: head, request: request)
+            return
         }
+        let file = dup(fd)
+        guard file >= 0, let connection = connections[id] else {
+            if file >= 0 { close(file) }
+            respond(id, code: 500, headOnly: head, request: request)
+            return
+        }
+        let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+        emit(.request(HTTPServerLogEntry(method: request.method, path: request.path, status: 200)))
+        connection.send(content: responseHeader(code: 200, mime: mime, length: length), completion: .contentProcessed { [weak self] error in
+            if error != nil { self?.finish(id) }
+            else { self?.sendFile(id, handle: handle, remaining: length) }
+        })
+    }
+
+    private func sendFile(_ id: UUID, handle: FileHandle, remaining: Int) {
+        guard let connection = connections[id] else { return }
+        guard let bytes = try? handle.read(upToCount: min(65_536, remaining)), !bytes.isEmpty else {
+            finish(id)
+            return
+        }
+        let left = remaining - bytes.count
+        connection.send(content: bytes, contentContext: left == 0 ? .finalMessage : .defaultMessage, isComplete: true,
+                        completion: .contentProcessed { [weak self] error in
+            if error != nil || left == 0 { self?.finish(id) }
+            else { self?.sendFile(id, handle: handle, remaining: left) }
+        })
     }
 
     private func respond(_ id: UUID, code: Int, mime: String = "text/plain; charset=utf-8", body: Data? = nil,
                          length: Int? = nil, location: String? = nil, headOnly: Bool, request: HTTPStaticRequest? = nil) {
         guard let connection = connections[id] else { return }
-        let reasons = [200: "OK", 301: "Moved Permanently", 400: "Bad Request", 403: "Forbidden", 404: "Not Found",
-                       405: "Method Not Allowed", 413: "Content Too Large", 431: "Request Header Fields Too Large",
-                       500: "Internal Server Error"]
-        let reason = reasons[code] ?? "Error"
-        let data = body ?? Data(reason.utf8)
-        var header = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(mime)\r\nContent-Length: \(length ?? data.count)\r\n"
-        header += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n"
-        if code == 405 { header += "Allow: GET, HEAD\r\n" }
-        if let location { header += "Location: \(location)\r\n" }
-        var payload = Data((header + "\r\n").utf8)
+        let data = body ?? Data(Self.reason(code).utf8)
+        var payload = responseHeader(code: code, mime: mime, length: length ?? data.count, location: location)
         if !headOnly { payload.append(data) }
         if let request { emit(.request(HTTPServerLogEntry(method: request.method, path: request.path, status: code))) }
         connection.send(content: payload, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
             self?.finish(id)
         })
+    }
+
+    private func responseHeader(code: Int, mime: String, length: Int, location: String? = nil) -> Data {
+        var header = "HTTP/1.1 \(code) \(Self.reason(code))\r\nContent-Type: \(mime)\r\nContent-Length: \(length)\r\n"
+        header += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n"
+        if code == 405 { header += "Allow: GET, HEAD\r\n" }
+        if let location { header += "Location: \(location)\r\n" }
+        return Data((header + "\r\n").utf8)
+    }
+
+    private static func reason(_ code: Int) -> String {
+        let reasons = [200: "OK", 301: "Moved Permanently", 400: "Bad Request", 403: "Forbidden", 404: "Not Found",
+                       405: "Method Not Allowed", 413: "Content Too Large", 431: "Request Header Fields Too Large",
+                       500: "Internal Server Error"]
+        return reasons[code] ?? "Error"
     }
 
     private func directoryListing(fd: Int32, request: HTTPStaticRequest) -> String {

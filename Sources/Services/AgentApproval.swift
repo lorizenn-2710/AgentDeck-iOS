@@ -19,6 +19,7 @@ struct ApprovalRequest: Identifiable {
 final class AgentApproval: ObservableObject {
     @Published private(set) var request: ApprovalRequest?
     private var pending: CheckedContinuation<Bool, Never>?
+    private var timeout: Task<Void, Never>?
     var canAuthorize: () -> Bool = { true }
 
     func authorize(title: String, detail: String, always: Bool = false) async -> Bool {
@@ -31,6 +32,12 @@ final class AgentApproval: ObservableObject {
                 guard !Task.isCancelled else { continuation.resume(returning: false); return }
                 pending = continuation
                 request = prompt
+                timeout = Task { [weak self] in
+                    do {
+                        try await Task.sleep(for: .seconds(120))
+                        if self?.request?.id == prompt.id { self?.resolve(false) }
+                    } catch {}
+                }
             }
         } onCancel: {
             Task { @MainActor in
@@ -43,7 +50,9 @@ final class AgentApproval: ObservableObject {
         let continuation = pending
         pending = nil
         request = nil
-        continuation?.resume(returning: granted)
+        timeout?.cancel()
+        timeout = nil
+        continuation?.resume(returning: granted && canAuthorize() && UIApplication.shared.applicationState == .active)
     }
 }
 
