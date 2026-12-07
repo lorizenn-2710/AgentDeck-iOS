@@ -45,7 +45,8 @@ jobs:
             for application in /Applications/Xcode*.app; do
               [ -d "$application" ] || continue
               developer="$application/Contents/Developer"
-              version="$(DEVELOPER_DIR="$developer" xcodebuild -version | head -n 1)"
+              ver_out="$(DEVELOPER_DIR="$developer" xcodebuild -version 2>/dev/null || true)"
+              version="${ver_out%%$'\n'*}"
               if [[ "$version" == "Xcode $major."* || "$version" == "Xcode $major" ]]; then
                 best="$developer"
                 echo "Selected $version ($developer)"
