@@ -105,20 +105,19 @@ struct CommandPaletteView: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(item.title)
                                                 .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(appearance.text)
+                                                .foregroundStyle(.primary)
                                             Text(item.subtitle)
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
                                 }
-                                .listRowBackground(appearance.panel)
                             }
                         }
                     }
 
                     if !filteredFiles.isEmpty {
-                        Section("Workspace Files") {
+                        Section("Tệp trong Workspace") {
                             ForEach(filteredFiles) { file in
                                 Button {
                                     container.selectedTab = 3
@@ -130,25 +129,23 @@ struct CommandPaletteView: View {
                                             .foregroundStyle(appearance.accent)
                                         Text(file.relativePath)
                                             .font(.caption.monospaced())
-                                            .foregroundStyle(appearance.text)
+                                            .foregroundStyle(.primary)
                                         Spacer()
                                         Text("\(file.sizeBytes) B")
                                             .font(.caption2.monospacedDigit())
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                .listRowBackground(appearance.panel)
                             }
                         }
                     }
                 }
-                .scrollContentBackground(.hidden)
+                .listStyle(.insetGrouped)
             }
-            .background(appearance.background)
-            .navigationTitle("Command Palette")
+            .navigationTitle("Bảng lệnh nhanh")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Đóng") { dismiss() } }
             }
             .task {
                 searchFocused = true

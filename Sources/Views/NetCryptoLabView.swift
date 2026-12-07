@@ -250,12 +250,11 @@ struct NetCryptoLabView: View {
                 }
 
                 if httpMethod != "GET" {
-                    TextEditor(text: $requestBody)
+                    TextField("Nội dung HTTP Body...", text: $requestBody, axis: .vertical)
                         .font(.caption.monospaced())
-                        .scrollContentBackground(.hidden)
-                        .frame(height: 84)
-                        .padding(8)
-                        .background(appearance.panel, in: RoundedRectangle(cornerRadius: 10))
+                        .lineLimit(3...8)
+                        .padding(10)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
                 }
 
                 HStack(spacing: 10) {
@@ -378,23 +377,21 @@ struct NetCryptoLabView: View {
 
             List {
                 if lanScanner.discovered.isEmpty {
-                    Text(lanScanner.status.isEmpty ? "Scan for local SSH, HTTP and SMB services." : lanScanner.status)
+                    Text(lanScanner.status.isEmpty ? "Quét các dịch vụ SSH, HTTP và SMB trong mạng LAN." : lanScanner.status)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .listRowBackground(appearance.panel)
                 } else {
                     ForEach(lanScanner.discovered, id: \.self) { service in
                         HStack {
                             Image(systemName: "network").foregroundStyle(appearance.accent)
                             Text(service)
                                 .font(.caption.monospaced())
-                                .foregroundStyle(appearance.text)
+                                .foregroundStyle(.primary)
                         }
-                        .listRowBackground(appearance.panel)
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
+            .listStyle(.insetGrouped)
         }
     }
 
@@ -407,12 +404,11 @@ struct NetCryptoLabView: View {
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.secondary)
 
-                TextEditor(text: $chefInput)
+                TextField("Dán JWT / Hex / Base64...", text: $chefInput, axis: .vertical)
                     .font(.caption.monospaced())
-                    .scrollContentBackground(.hidden)
-                    .frame(height: 100)
-                    .padding(8)
-                    .background(appearance.panel, in: RoundedRectangle(cornerRadius: 10))
+                    .lineLimit(4...10)
+                    .padding(10)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {

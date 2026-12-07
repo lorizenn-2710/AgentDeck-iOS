@@ -37,8 +37,7 @@ struct AgentsPluginsView: View {
             default: pluginsList
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(appearance.background)
+        .listStyle(.insetGrouped)
         .navigationTitle("Gói công cụ & Kỹ năng AI")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -143,7 +142,6 @@ struct AgentsPluginsView: View {
                         .disabled(isInstalled(pkg) || isInstallingPip)
                     }
                     .padding(.vertical, 4)
-                    .listRowBackground(appearance.panel)
                 }
             }
             if !pipStatusMessage.isEmpty {
@@ -255,7 +253,6 @@ struct AgentsPluginsView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
-                .listRowBackground(appearance.panel)
                 .swipeActions {
                     if !agent.isBuiltIn {
                         Button("Delete", role: .destructive) {
@@ -278,7 +275,7 @@ struct AgentsPluginsView: View {
                         HStack {
                             Text(skill.name)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(appearance.text)
+                                .foregroundStyle(.primary)
                             Spacer()
                             Toggle("", isOn: Binding(
                                 get: { isEnabled },
@@ -296,12 +293,11 @@ struct AgentsPluginsView: View {
                         Text(skill.summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(skill.filePath + (skill.isBuiltIn ? " · Built-in" : " · Custom"))
+                        Text(skill.filePath + (skill.isBuiltIn ? " · Mặc định" : " · Tùy chỉnh"))
                             .font(.caption2.monospaced())
                             .foregroundStyle(appearance.info)
                     }
                     .padding(.vertical, 4)
-                    .listRowBackground(appearance.panel)
                     .swipeActions {
                         if !skill.isBuiltIn {
                             Button("Delete", role: .destructive) {

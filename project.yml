@@ -19,6 +19,12 @@ packages:
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     exactVersion: 2.4.1
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.99.5
+  Runestone:
+    url: https://github.com/simonbs/Runestone
+    exactVersion: 0.5.2
 
 targets:
   AgentDeck:
@@ -38,6 +44,8 @@ targets:
         buildPhase: resources
     dependencies:
       - package: MarkdownUI
+      - package: SwiftTerm
+      - package: Runestone
       - sdk: libsqlite3.tbd
       - framework: Vendor/Python.xcframework
         embed: true

@@ -21,10 +21,8 @@ struct DiagnosticsCenterView: View {
             selfTestSection
             eventsSection
         }
-        .scrollContentBackground(.hidden)
-        .background(appearance.background)
+        .listStyle(.insetGrouped)
         .navigationTitle("Chẩn đoán & Tự kiểm tra")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -59,7 +57,6 @@ struct DiagnosticsCenterView: View {
             LabeledContent("Lỗi / Crash", value: "\(diagnostics.errorCount) / \(diagnostics.events.count)")
                 .foregroundStyle(diagnostics.errorCount > 0 ? appearance.danger : appearance.accent)
         }
-        .listRowBackground(appearance.panel)
     }
 
     private var selfTestSection: some View {
@@ -108,7 +105,6 @@ struct DiagnosticsCenterView: View {
                 }
             }
         }
-        .listRowBackground(appearance.panel)
     }
 
     private var eventsSection: some View {
@@ -142,7 +138,7 @@ struct DiagnosticsCenterView: View {
                         }
                         Text(item.summary)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(appearance.text)
+                            .foregroundStyle(.primary)
                         if !item.detail.isEmpty {
                             Text(item.detail)
                                 .font(.caption2.monospaced())
@@ -156,7 +152,6 @@ struct DiagnosticsCenterView: View {
         } header: {
             Text("Nhật ký Lỗi, Crash & Web Console (\(filteredEvents.count))")
         }
-        .listRowBackground(appearance.panel)
     }
 
     private func color(for severity: DiagnosticSeverity) -> Color {

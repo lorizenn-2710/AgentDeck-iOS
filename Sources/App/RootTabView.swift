@@ -12,33 +12,40 @@ struct RootTabView: View {
     var body: some View {
         ZStack {
             TabView(selection: $container.selectedTab) {
-                TerminalView()
-                    .tabItem { Label("Terminal", systemImage: "terminal.fill") }.tag(0)
-                AgentConsoleView()
-                    .tabItem { Label("Trợ lý AI", systemImage: "sparkles") }.tag(1)
-                WorkbenchView()
-                    .tabItem { Label("Công cụ", systemImage: "square.grid.2x2.fill") }.tag(2)
-                WorkspaceVaultView()
-                    .tabItem { Label("Tệp tin", systemImage: "folder.fill") }.tag(3)
-                SystemSettingsView()
-                    .tabItem { Label("Hệ thống", systemImage: "gearshape.fill") }.tag(4)
+                Tab("Terminal", systemImage: "terminal.fill", value: 0) {
+                    TerminalView()
+                }
+                Tab("Trợ lý AI", systemImage: "sparkles", value: 1) {
+                    AgentConsoleView()
+                }
+                Tab("Công cụ", systemImage: "square.grid.2x2.fill", value: 2) {
+                    WorkbenchView()
+                }
+                Tab("Tệp tin", systemImage: "folder.fill", value: 3) {
+                    WorkspaceVaultView()
+                }
+                Tab("Hệ thống", systemImage: "gearshape.fill", value: 4) {
+                    SystemSettingsView()
+                }
             }
             .tint(appearance.accent)
             .disabled(biometrics.isLocked || camera.isBlackoutActive)
             .accessibilityHidden(biometrics.isLocked || camera.isBlackoutActive)
             .environment(\.defaultMinListRowHeight, appearance.compact ? 40 : 49)
-            .toolbarBackground(appearance.panel, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
             .background {
                 HStack {
                     ForEach(0..<5) { index in
-                        Button("Select tab \(index + 1)") { if !biometrics.isLocked && !camera.isBlackoutActive { container.selectedTab = index } }
-                            .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                        Button("Chọn tab \(index + 1)") {
+                            if !biometrics.isLocked && !camera.isBlackoutActive { container.selectedTab = index }
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                     }
-                    Button("Open command palette") { if !biometrics.isLocked && !camera.isBlackoutActive { container.showCommandPalette = true } }
-                        .keyboardShortcut("p", modifiers: .command)
-                    Button("Stop current task") { container.stopTasks() }.keyboardShortcut(".", modifiers: .command)
-                    Button("Interrupt current task") { container.stopTasks() }.keyboardShortcut("c", modifiers: .control)
+                    Button("Mở bảng lệnh nhanh") {
+                        if !biometrics.isLocked && !camera.isBlackoutActive { container.showCommandPalette = true }
+                    }
+                    .keyboardShortcut("p", modifiers: .command)
+                    Button("Dừng tác vụ") { container.stopTasks() }.keyboardShortcut(".", modifiers: .command)
+                    Button("Ngắt tác vụ") { container.stopTasks() }.keyboardShortcut("c", modifiers: .control)
                 }
                 .opacity(0.01)
                 .accessibilityHidden(true)
@@ -85,11 +92,11 @@ struct RootTabView: View {
                 .foregroundStyle(appearance.accent)
             Text("Khóa bảo mật AgentDeck")
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(appearance.text)
+                .foregroundStyle(.primary)
             if let err = biometrics.lastError {
                 Text(err)
                     .font(.caption)
-                    .foregroundStyle(appearance.danger)
+                    .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 28)
             }
@@ -106,7 +113,7 @@ struct RootTabView: View {
             .disabled(biometrics.isAuthenticating)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(appearance.background.ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
         .task { await biometrics.authenticate() }
     }
 }

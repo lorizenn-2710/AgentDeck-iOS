@@ -1,5 +1,5 @@
-import SwiftUI
 import AVFoundation
+import SwiftUI
 import UIKit
 
 struct SystemSettingsView: View {
@@ -17,114 +17,17 @@ struct SystemSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Nhà cung cấp AI & CLI (Mã hóa Keychain)") {
-                    ForEach(container.providers) { provider in
-                        Button {
-                            editingProvider = provider
-                            apiKeyInput = KeychainStore.shared.load(provider.apiKeyKeychainID)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(provider.name)
-                                        .font(.headline)
-                                        .foregroundStyle(appearance.text)
-                                    Text("\(provider.defaultModel) · \(provider.kind.displayName)")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                if provider.kind == .appleFoundation {
-                                    Text("TRÊN MÁY")
-                                        .font(.caption2.bold())
-                                        .foregroundStyle(appearance.info)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(appearance.info.opacity(0.14), in: Capsule())
-                                } else {
-                                    let hasKey = !KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
-                                    let hasOAuth = authSession.hasOAuthToken(for: provider)
-                                    let isBridge = provider.resolvedAuthMode == .remoteBridge
-                                    let badgeText = isBridge ? "BRIDGE" : (hasOAuth && provider.resolvedAuthMode == .oauthPKCE ? "OAUTH" : (hasKey ? "ĐÃ CÀI KEY" : "CHƯA CÓ KEY"))
-                                    let ready = isBridge || (provider.resolvedAuthMode == .oauthPKCE ? hasOAuth : hasKey)
-                                    Text(badgeText)
-                                        .font(.caption2.bold())
-                                        .foregroundStyle(ready ? appearance.accent : appearance.warning)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background((ready ? appearance.accent : appearance.warning).opacity(0.14), in: Capsule())
-                                }
-                            }
-                        }
-                        .listRowBackground(appearance.panel)
-                    }
-                }
-
-                Section("Môi trường & Thiết bị") {
-                    LabeledContent("Hệ điều hành", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                    LabeledContent("CPython Runtime", value: container.pythonRuntime.isCompiledIn ? "Đã nhúng (\(container.pythonRuntime.versionString.prefix(12)))" : "Thiếu framework")
-                    LabeledContent("Gói PyPI đã cài", value: "\(container.pythonRuntime.pipList().count) gói")
-                    LabeledContent("JavaScript Engine", value: "JavaScriptCore (ES6)")
-                    LabeledContent("Quyền Camera", value: authLabel(AVCaptureDevice.authorizationStatus(for: .video)))
-                    LabeledContent("Quyền Micro", value: authLabel(AVCaptureDevice.authorizationStatus(for: .audio)))
-                    LabeledContent("Bộ nhớ trống", value: String(format: "%.2f GB", Double(container.workspace.availableDiskBytes()) / 1_073_741_824.0))
-                }
-
-                Section("Quy trình & Bảo mật") {
-                    NavigationLink("Giao diện & Biểu tượng ứng dụng") { DeckAppearanceSettings() }
-                    NavigationLink("Phím tắt Terminal") { ExtraKeySettings() }
-                    NavigationLink("Máy chủ điều khiển từ xa (PC Bridge)") { RemoteBridgeSettings() }
-                    NavigationLink {
-                        DiagnosticsCenterView()
-                    } label: {
-                        HStack {
-                            Text("Chẩn đoán & Tự kiểm tra")
-                            Spacer()
-                            if diagnostics.errorCount > 0 {
-                                Text("\(diagnostics.errorCount) LỖI")
-                                    .font(.caption2.monospaced().bold())
-                                    .foregroundStyle(appearance.danger)
-                            }
-                        }
-                    }
-                    Toggle("Khóa Face ID / Mật mã", isOn: Binding(
-                        get: { biometrics.isEnabled },
-                        set: { enabled in
-                            if enabled { Task { await biometrics.enable() } }
-                            else { biometrics.isEnabled = false }
-                        }
-                    ))
-                    if let error = biometrics.lastError, !biometrics.isEnabled {
-                        Text(error).font(.footnote).foregroundStyle(appearance.danger)
-                    }
-                    Picker("Chế độ duyệt AI", selection: $approvalPolicy) {
-                        ForEach(ApprovalPolicy.allCases) { policy in Text(policy.rawValue).tag(policy) }
-                    }
-                }
-
-                Section("Token GitHub tự cập nhật (Tùy chọn)") {
-                    SecureField("ghp_... (quyền repo + workflow để đẩy bản vá CI)", text: $githubPAT)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    HStack {
-                        Button("Lưu Token PAT") {
-                            let ok = KeychainStore.shared.save(githubPAT, for: "provider.github.pat")
-                            githubFeedback = ok ? "Đã lưu GitHub PAT vào Keychain." : "Không thể lưu Token."
-                        }
-                        if !githubFeedback.isEmpty {
-                            Spacer()
-                            Text(githubFeedback).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                providersSection
+                environmentSection
+                securityAndPreferencesSection
+                githubPatSection
             }
+            .listStyle(.insetGrouped)
             .onAppear {
                 githubPAT = KeychainStore.shared.load("provider.github.pat")
             }
-            .scrollContentBackground(.hidden)
-            .background(appearance.background)
             .navigationTitle("Hệ thống")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .sheet(item: $editingProvider) { provider in
                 ProviderEditSheet(provider: provider, initialAPIKey: apiKeyInput) { updated, newKey in
                     if updated.kind != .appleFoundation,
@@ -136,13 +39,125 @@ struct SystemSettingsView: View {
         }
     }
 
+    private var providersSection: some View {
+        Section("Nhà cung cấp AI & CLI (Mã hóa Keychain)") {
+            ForEach(container.providers) { provider in
+                Button {
+                    editingProvider = provider
+                    apiKeyInput = KeychainStore.shared.load(provider.apiKeyKeychainID)
+                } label: {
+                    providerRow(provider)
+                }
+            }
+        }
+    }
+
+    private func providerRow(_ provider: ProviderConfig) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(provider.name)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text("\(provider.defaultModel) · \(provider.kind.displayName)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if provider.kind == .appleFoundation {
+                Text("TRÊN MÁY")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.blue.opacity(0.14), in: Capsule())
+            } else {
+                let hasKey = !KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
+                let hasOAuth = authSession.hasOAuthToken(for: provider)
+                let isBridge = provider.resolvedAuthMode == .remoteBridge
+                let badgeText = isBridge ? "BRIDGE" : (hasOAuth && provider.resolvedAuthMode == .oauthPKCE ? "OAUTH" : (hasKey ? "ĐÃ CÀI KEY" : "CHƯA CÓ KEY"))
+                let ready = isBridge || (provider.resolvedAuthMode == .oauthPKCE ? hasOAuth : hasKey)
+                Text(badgeText)
+                    .font(.caption2.bold())
+                    .foregroundStyle(ready ? appearance.accent : .orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background((ready ? appearance.accent : .orange).opacity(0.14), in: Capsule())
+            }
+        }
+    }
+
+    private var environmentSection: some View {
+        Section("Môi trường & Thiết bị") {
+            LabeledContent("Hệ điều hành", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
+            LabeledContent("CPython Runtime", value: container.pythonRuntime.isCompiledIn ? "Đã nhúng (\(container.pythonRuntime.versionString.prefix(12)))" : "Thiếu framework")
+            LabeledContent("Gói PyPI đã cài", value: "\(container.pythonRuntime.pipList().count) gói")
+            LabeledContent("JavaScript Engine", value: "JavaScriptCore (ES6)")
+            LabeledContent("Quyền Camera", value: authLabel(AVCaptureDevice.authorizationStatus(for: .video)))
+            LabeledContent("Quyền Micro", value: authLabel(AVCaptureDevice.authorizationStatus(for: .audio)))
+            LabeledContent("Bộ nhớ trống", value: String(format: "%.2f GB", Double(container.workspace.availableDiskBytes()) / 1_073_741_824.0))
+        }
+    }
+
+    private var securityAndPreferencesSection: some View {
+        Section("Quy trình & Bảo mật") {
+            NavigationLink("Giao diện & Biểu tượng ứng dụng") { DeckAppearanceSettings() }
+            NavigationLink("Phím tắt Terminal") { ExtraKeySettings() }
+            NavigationLink("Máy chủ điều khiển từ xa (PC Bridge)") { RemoteBridgeSettings() }
+            NavigationLink {
+                DiagnosticsCenterView()
+            } label: {
+                HStack {
+                    Text("Chẩn đoán & Tự kiểm tra")
+                    Spacer()
+                    if diagnostics.errorCount > 0 {
+                        Text("\(diagnostics.errorCount) LỖI")
+                            .font(.caption2.monospaced().bold())
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            Toggle("Khóa Face ID / Mật mã", isOn: Binding(
+                get: { biometrics.isEnabled },
+                set: { enabled in
+                    if enabled { Task { await biometrics.enable() } }
+                    else { biometrics.isEnabled = false }
+                }
+            ))
+            if let error = biometrics.lastError, !biometrics.isEnabled {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
+            Picker("Chế độ duyệt AI", selection: $approvalPolicy) {
+                ForEach(ApprovalPolicy.allCases) { policy in Text(policy.rawValue).tag(policy) }
+            }
+        }
+    }
+
+    private var githubPatSection: some View {
+        Section("Token GitHub tự cập nhật (Tùy chọn)") {
+            SecureField("ghp_... (quyền repo + workflow để đẩy bản vá CI)", text: $githubPAT)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            HStack {
+                Button("Lưu Token PAT") {
+                    let ok = KeychainStore.shared.save(githubPAT, for: "provider.github.pat")
+                    githubFeedback = ok ? "Đã lưu GitHub PAT vào Keychain." : "Không thể lưu Token."
+                }
+                if !githubFeedback.isEmpty {
+                    Spacer()
+                    Text(githubFeedback).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private func authLabel(_ status: AVAuthorizationStatus) -> String {
         switch status {
-        case .authorized: return "Authorized"
-        case .denied: return "Denied"
-        case .restricted: return "Restricted"
-        case .notDetermined: return "Not Requested"
-        @unknown default: return "Unknown"
+        case .authorized: return "Đã cấp quyền"
+        case .denied: return "Từ chối"
+        case .restricted: return "Bị hạn chế"
+        case .notDetermined: return "Chưa yêu cầu"
+        @unknown default: return "Không rõ"
         }
     }
 }
@@ -172,25 +187,25 @@ struct ProviderEditSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Endpoint") {
-                    TextField("Provider Name", text: $provider.name)
+                Section("Điểm kết nối (Endpoint)") {
+                    TextField("Tên nhà cung cấp", text: $provider.name)
                     if provider.kind != .appleFoundation {
-                        TextField("Base URL", text: $provider.baseURL)
+                        TextField("URL máy chủ (Base URL)", text: $provider.baseURL)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                        TextField("Default Model", text: $provider.defaultModel)
+                        TextField("Mô hình mặc định", text: $provider.defaultModel)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                     } else {
-                        Text("Uses Apple FoundationModels framework natively on iOS 26/27 devices with Apple Intelligence enabled.")
+                        Text("Chạy trực tiếp Apple FoundationModels trên thiết bị iOS 26/27 có bật Apple Intelligence.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 if provider.kind != .appleFoundation {
-                    Section("Authentication Mode") {
-                        Picker("Mode", selection: $authMode) {
+                    Section("Phương thức xác thực") {
+                        Picker("Chế độ", selection: $authMode) {
                             ForEach(ProviderAuthMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
@@ -199,28 +214,28 @@ struct ProviderEditSheet: View {
                     }
 
                     if authMode == .apiKey {
-                        Section("API Key (Keychain)") {
-                            SecureField(provider.kind == .geminiNative ? "AIza... (Google AI Studio key)" : "sk-... or blank for Ollama LAN", text: $apiKey)
+                        Section("API Key (Mã hóa Keychain)") {
+                            SecureField(provider.kind == .geminiNative ? "AIza... (khóa Google AI Studio)" : "sk-... hoặc để trống cho Ollama LAN", text: $apiKey)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
-                            Button("Open API Key Portal in Safari", systemImage: "safari") {
+                            Button("Mở trang lấy API Key bằng Safari", systemImage: "safari") {
                                 Task { await authSession.openAPIKeyPortal(for: provider) }
                             }
                         }
                     } else if authMode == .oauthPKCE {
-                        Section("OAuth 2.0 + PKCE (Native Login)") {
+                        Section("Đăng nhập OAuth 2.0 + PKCE") {
                             TextField("OAuth Client ID", text: $oauthConfig.clientID)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
-                            TextField("Authorize URL", text: $oauthConfig.authorizeURL)
+                            TextField("URL cấp phép (Authorize URL)", text: $oauthConfig.authorizeURL)
                                 .font(.caption.monospaced())
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
-                            TextField("Token URL", text: $oauthConfig.tokenURL)
+                            TextField("URL đổi mã (Token URL)", text: $oauthConfig.tokenURL)
                                 .font(.caption.monospaced())
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
-                            TextField("Scopes", text: $oauthConfig.scopes)
+                            TextField("Phạm vi quyền (Scopes)", text: $oauthConfig.scopes)
                                 .font(.caption.monospaced())
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
@@ -231,32 +246,32 @@ struct ProviderEditSheet: View {
                                 Task {
                                     do {
                                         _ = try await authSession.signInOAuth(provider: updated)
-                                        feedback = "Signed in cleanly via OAuth 2.0!"
+                                        feedback = "Đã đăng nhập thành công qua OAuth 2.0!"
                                     } catch {
                                         feedback = error.localizedDescription
                                     }
                                 }
                             } label: {
                                 Label(
-                                    authSession.isAuthenticating ? "Signing In…" : "Sign In via OAuth Browser",
+                                    authSession.isAuthenticating ? "Đang đăng nhập…" : "Đăng nhập qua trình duyệt OAuth",
                                     systemImage: "person.badge.key.fill"
                                 )
                             }
                             .disabled(authSession.isAuthenticating)
 
                             if authSession.hasOAuthToken(for: provider) {
-                                Button("Clear OAuth Session", role: .destructive) {
+                                Button("Xóa phiên đăng nhập OAuth", role: .destructive) {
                                     authSession.clearOAuthTokens(for: provider)
-                                    feedback = "Cleared stored OAuth token."
+                                    feedback = "Đã xóa token OAuth đã lưu."
                                 }
                             }
                         }
                     } else {
-                        Section("Remote PC CLI Bridge (Google / ChatGPT Subscription)") {
-                            TextField("Remote CLI binary (e.g. agy or codex)", text: $remoteCmd)
+                        Section("Cầu nối PC Bridge (Tài khoản Google / ChatGPT)") {
+                            TextField("Tên lệnh CLI từ xa (vd: agy hoặc codex)", text: $remoteCmd)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
-                            Text("Forwards prompts over HTTPS to scripts/remote_bridge.py running on your signed-in Mac/Linux PC. Configure HTTPS URL + token under System → Remote Host.")
+                            Text("Chuyển yêu cầu qua HTTPS tới scripts/remote_bridge.py trên máy Mac/Linux đã đăng nhập sẵn. Cấu hình URL và token trong Hệ thống → Máy chủ điều khiển từ xa.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -266,19 +281,19 @@ struct ProviderEditSheet: View {
             .safeAreaInset(edge: .bottom) {
                 if let feedback { Text(feedback).font(.footnote).foregroundStyle(.secondary).padding() }
             }
-            .navigationTitle("Edit \(provider.name)")
+            .navigationTitle("Cấu hình \(provider.name)")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Hủy") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button("Lưu") {
                         var copy = provider
                         copy.authMode = authMode
                         copy.oauth = oauthConfig
                         copy.remoteCommandName = remoteCmd
                         if onSave(copy, apiKey) { dismiss() }
-                        else { feedback = "Keychain could not save this key." }
+                        else { feedback = "Keychain không thể lưu khóa này." }
                     }
                 }
             }
@@ -293,7 +308,7 @@ struct DeckAppearanceSettings: View {
 
     var body: some View {
         Form {
-            Section("App Icon (Alternate Icons)") {
+            Section("Biểu tượng ứng dụng (Icon)") {
                 ForEach(AppIconOption.allCases) { option in
                     Button {
                         Task {
@@ -306,11 +321,15 @@ struct DeckAppearanceSettings: View {
                             }
                         }
                     } label: {
-                        HStack {
-                            Image(systemName: option.systemImageName)
-                                .foregroundStyle(appearance.accent)
-                            Text(option.displayName)
-                                .foregroundStyle(appearance.text)
+                        HStack(spacing: 12) {
+                            iconPreviewBadge(for: option)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(iconVietnameseName(for: option))
+                                    .foregroundStyle(.primary)
+                                Text(option.rawValue)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             if currentIcon == option {
                                 Image(systemName: "checkmark.circle.fill")
@@ -318,14 +337,13 @@ struct DeckAppearanceSettings: View {
                             }
                         }
                     }
-                    .listRowBackground(appearance.panel)
                 }
                 if let iconError {
-                    Text(iconError).font(.caption2).foregroundStyle(appearance.danger)
+                    Text(iconError).font(.caption2).foregroundStyle(.red)
                 }
             }
 
-            Section("Theme Presets") {
+            Section("Bảng màu Terminal & Mã nguồn") {
                 ForEach(DeckTheme.allCases) { item in
                     Button {
                         appearance.theme = item
@@ -338,7 +356,7 @@ struct DeckAppearanceSettings: View {
                                 Circle().fill(item.colors.accent).frame(width: 16, height: 16)
                             }
                             Text(item.rawValue)
-                                .foregroundStyle(appearance.text)
+                                .foregroundStyle(.primary)
                             Spacer()
                             if appearance.theme == item {
                                 Image(systemName: "checkmark.circle.fill")
@@ -346,25 +364,25 @@ struct DeckAppearanceSettings: View {
                             }
                         }
                     }
-                    .listRowBackground(appearance.panel)
                 }
-                Picker("Accent Override", selection: appearance.$accentName) {
+                Picker("Màu nhấn giao diện", selection: appearance.$accentName) {
                     ForEach(["Theme", "Mint", "Blue", "Amber", "Rose"], id: \.self) { Text($0) }
                 }
-                .listRowBackground(appearance.panel)
             }
-            Section("Typography") {
-                Picker("Monospace", selection: appearance.$fontName) {
+
+            Section("Kiểu chữ (Typography)") {
+                Picker("Phông chữ đơn cách", selection: appearance.$fontName) {
                     Text("SF Mono").tag("System")
                     Text("Menlo").tag("Menlo-Regular")
                     Text("Courier").tag("Courier")
                 }
-                Stepper("Font size \(Int(appearance.fontSize)) pt", value: appearance.$fontSize, in: 11...18)
-                Stepper("Line spacing \(Int(appearance.lineSpacing)) pt", value: appearance.$lineSpacing, in: 0...12)
+                Stepper("Cỡ chữ \(Int(appearance.fontSize)) pt", value: appearance.$fontSize, in: 11...18)
+                Stepper("Giãn dòng \(Int(appearance.lineSpacing)) pt", value: appearance.$lineSpacing, in: 0...12)
             }
-            Section("Layout & Preview") {
-                Toggle("Compact spacing", isOn: appearance.$compact)
-                Toggle("Liquid Glass controls (iOS 26/27)", isOn: appearance.$glass)
+
+            Section("Bố cục & Xem trước Terminal") {
+                Toggle("Khoảng cách gọn", isOn: appearance.$compact)
+                Toggle("Hiệu ứng Liquid Glass (iOS 26/27)", isOn: appearance.$glass)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("u0_astrix@ios:~$ python3 -c \"print('ready')\"")
                         .font(appearance.mono)
@@ -376,13 +394,38 @@ struct DeckAppearanceSettings: View {
                 .lineSpacing(appearance.lineSpacing)
                 .padding(appearance.spacing)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(appearance.background, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance.border, lineWidth: 0.75))
+                .background(appearance.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(appearance.border, lineWidth: 0.75))
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(appearance.background)
-        .navigationTitle("Appearance")
+        .navigationTitle("Giao diện & Biểu tượng")
+    }
+
+    private func iconVietnameseName(for option: AppIconOption) -> String {
+        switch option {
+        case .primary: return "Ngọc lục bảo (Mặc định)"
+        case .cyber: return "Cyber Neon"
+        case .terminal: return "Terminal Đen"
+        case .stealth: return "Ẩn mình (Matte Stealth)"
+        }
+    }
+
+    private func iconPreviewBadge(for option: AppIconOption) -> some View {
+        let gradient: [Color] = switch option {
+        case .primary: [Color(hex: 0x10B981), Color(hex: 0x065F46)]
+        case .cyber: [Color(hex: 0x6366F1), Color(hex: 0xEC4899)]
+        case .terminal: [Color(hex: 0x1F2937), Color(hex: 0x030712)]
+        case .stealth: [Color(hex: 0x334155), Color(hex: 0x0F172A)]
+        }
+        return Image(systemName: option.systemImageName)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .background(
+                LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
     }
 }
 
@@ -397,8 +440,8 @@ struct ExtraKeySettings: View {
         List {
             ForEach(keys) { $key in
                 VStack(alignment: .leading) {
-                    TextField("Label", text: $key.label)
-                    TextField("Text to insert", text: $key.insertion, axis: .vertical)
+                    TextField("Tên phím", text: $key.label)
+                    TextField("Nội dung chèn khi bấm", text: $key.insertion, axis: .vertical)
                         .font(.body.monospaced()).autocorrectionDisabled().textInputAutocapitalization(.never)
                 }
             }
@@ -412,11 +455,11 @@ struct ExtraKeySettings: View {
                 items.remove(atOffsets: offsets)
                 storage.keys = items
             }
-            Button("Add Macro", systemImage: "plus") {
-                storage.keys += [ExtraKey(label: "KEY", insertion: "")]
+            Button("Thêm phím tắt", systemImage: "plus") {
+                storage.keys += [ExtraKey(label: "PHÍM", insertion: "")]
             }
         }
-        .navigationTitle("Extra Keys")
+        .navigationTitle("Phím tắt Terminal")
         .toolbar { EditButton() }
     }
 }
@@ -429,26 +472,26 @@ struct RemoteBridgeSettings: View {
 
     var body: some View {
         Form {
-            TextField("HTTPS endpoint", text: $draftURL)
+            TextField("Địa chỉ HTTPS endpoint", text: $draftURL)
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            SecureField("Bearer token", text: $token)
+            SecureField("Bearer token xác thực", text: $token)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Save") {
+            Button("Lưu cấu hình") {
                 let cleaned = draftURL.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard RemoteHostBridge.validEndpoint(cleaned) != nil else {
-                    feedback = "Enter a valid HTTPS endpoint."
+                    feedback = "Hãy nhập địa chỉ HTTPS hợp lệ."
                     return
                 }
                 guard !token.isEmpty, KeychainStore.shared.save(token, for: RemoteHostBridge.keychainAccount) else {
-                    feedback = "Enter a token that can be saved to Keychain."
+                    feedback = "Hãy nhập token có thể lưu vào Keychain."
                     return
                 }
                 endpoint = cleaned
-                feedback = "Saved. Use remote <command> [arguments] in Terminal."
+                feedback = "Đã lưu. Dùng lệnh: remote <lệnh> [tham số] trong Terminal."
             }
-            if !feedback.isEmpty { Text(feedback).font(.footnote) }
+            if !feedback.isEmpty { Text(feedback).font(.footnote).foregroundStyle(.secondary) }
         }
-        .navigationTitle("Remote Host")
+        .navigationTitle("Máy chủ điều khiển từ xa")
         .onAppear { draftURL = endpoint; token = KeychainStore.shared.load(RemoteHostBridge.keychainAccount) }
     }
 }

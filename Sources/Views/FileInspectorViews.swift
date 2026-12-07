@@ -233,9 +233,6 @@ struct PlistEditorView: View {
                 TextEditor(text: $xmlText)
                     .disabled(!isEditable)
                     .font(appearance.mono)
-                    .scrollContentBackground(.hidden)
-                    .background(appearance.background)
-                    .foregroundStyle(appearance.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
             }

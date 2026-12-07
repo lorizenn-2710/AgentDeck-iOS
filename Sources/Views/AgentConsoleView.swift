@@ -1,7 +1,7 @@
-import SwiftUI
 import PhotosUI
-import UniformTypeIdentifiers
+import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct AgentConsoleView: View {
     @EnvironmentObject private var container: AppContainer
@@ -10,30 +10,34 @@ struct AgentConsoleView: View {
     @EnvironmentObject private var authSession: AuthSessionService
     @AppStorage("approvalPolicy") private var approvalPolicy: ApprovalPolicy = .askOnDestructive
     @FocusState private var composerFocused: Bool
+
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFiles = false
     @State private var clearConfirmation = false
     @State private var showProviderSetup = false
+    @State private var showDiagnostics = false
     @State private var runSession: UUID?
     @State private var status = ""
     @State private var stream = ""
     @State private var problem: String?
     @State private var hasCheckpoint = false
     @State private var continuousLoop = false
+
     private let appearance = DeckAppearance()
 
     private var agentAccent: Color { Color(hex: activeAgent.resolvedStyle.accentHex) }
+
     private var needsProviderAuth: Bool {
-        let p = activeProvider
-        guard p.kind != .appleFoundation else { return false }
-        if p.id == "ollama_lan" { return false }
-        switch p.resolvedAuthMode {
+        let provider = activeProvider
+        guard provider.kind != .appleFoundation else { return false }
+        if provider.id == "ollama_lan" { return false }
+        switch provider.resolvedAuthMode {
         case .remoteBridge:
             return (UserDefaults.standard.string(forKey: RemoteHostBridge.endpointPreference) ?? "").isEmpty
         case .oauthPKCE:
-            return !authSession.hasOAuthToken(for: p) && KeychainStore.shared.load(p.apiKeyKeychainID).isEmpty
+            return !authSession.hasOAuthToken(for: provider) && KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
         case .apiKey:
-            return KeychainStore.shared.load(p.apiKeyKeychainID).isEmpty
+            return KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
         }
     }
 
@@ -53,21 +57,18 @@ struct AgentConsoleView: View {
     }
     private var activeProvider: ProviderConfig { container.provider(for: activeAgent) }
     private var activeModelLabel: String {
-        let m = activeAgent.modelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
-        return m.isEmpty ? activeProvider.defaultModel : m
+        let model = activeAgent.modelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty ? activeProvider.defaultModel : model
     }
     private var running: Bool { container.agentTask != nil }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                statusRibbon
                 transcript
                 composer
             }
-            .background(appearance.background)
-            .foregroundStyle(appearance.text)
-            .navigationTitle("Trợ lý AI")
+            .background(Color(.systemBackground))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .onAppear(perform: refreshCheckpoint)
@@ -102,115 +103,127 @@ struct AgentConsoleView: View {
                     return true
                 }
             }
-        }
-    }
-
-    private var statusRibbon: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(container.agents) { agent in
-                        Button {
-                            switchAgent(agent)
-                        } label: {
-                            Label(agent.name, systemImage: agent.icon)
+            .sheet(isPresented: $showDiagnostics) {
+                NavigationStack {
+                    DiagnosticsCenterView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Xong") { showDiagnostics = false }
+                            }
                         }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: activeAgent.icon)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(agentAccent)
-                        Text(activeAgent.name)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(appearance.text)
-                        Text("· \(activeModelLabel)")
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(appearance.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(agentAccent.opacity(0.45), lineWidth: 0.75))
-                }
-                .disabled(running)
-
-                Menu {
-                    ForEach(ApprovalPolicy.allCases) { policy in
-                        Button(policy.rawValue) { approvalPolicy = policy }
-                    }
-                } label: {
-                    Text(approvalPolicy == .fullAutonomous ? "TOÀN QUYỀN" : approvalPolicy == .auto ? "TỰ ĐỘNG" : "HỎI DUYỆT")
-                        .font(.caption2.monospaced().bold())
-                        .foregroundStyle(approvalPolicy == .fullAutonomous ? appearance.danger : agentAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(appearance.panel, in: Capsule())
-                }
-
-                Toggle("Lặp", isOn: $continuousLoop)
-                    .toggleStyle(.button)
-                    .font(.caption2.monospaced().weight(.semibold))
-                    .tint(agentAccent)
-
-                NavigationLink { DiagnosticsCenterView() } label: {
-                    Text(diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) LỖI" : "\(activeAgent.resolvedSkillIDs.count) skill")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(diagnostics.errorCount > 0 ? appearance.danger : .secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(appearance.panel, in: Capsule())
                 }
             }
-            .padding(.horizontal, appearance.spacing)
-            .padding(.vertical, 8)
         }
-        .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Menu("Phiên chat", systemImage: "clock.arrow.circlepath") {
-                Button("Phiên chat mới", systemImage: "plus") { _ = container.createSession() }
+            Menu {
+                Button("Phiên chat mới", systemImage: "square.and.pencil") { _ = container.createSession() }
                     .keyboardShortcut("n", modifiers: .command)
                 Divider()
                 ForEach(container.sessions) { item in
-                    Button(item.title) { container.selectSession(item) }
+                    Button {
+                        container.selectSession(item)
+                    } label: {
+                        if item.id == container.selectedSessionID {
+                            Label(item.title, systemImage: "checkmark")
+                        } else {
+                            Text(item.title)
+                        }
+                    }
                 }
                 Divider()
                 Button("Xóa phiên hiện tại", systemImage: "trash", role: .destructive) { clearConfirmation = true }
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(running)
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
             }
+            .accessibilityLabel("Lịch sử phiên chat")
         }
+
+        ToolbarItem(placement: .principal) {
+            Menu {
+                Section("Chọn Trợ lý · \(activeModelLabel)") {
+                    ForEach(container.agents) { agent in
+                        Button {
+                            switchAgent(agent)
+                        } label: {
+                            Label(agent.name, systemImage: agent.id == activeAgent.id ? "checkmark" : agent.icon)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: activeAgent.icon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(agentAccent)
+                    Text(activeAgent.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+            }
+            .disabled(running)
+        }
+
         ToolbarItemGroup(placement: .topBarTrailing) {
             if running {
                 Button {
                     container.agentTask?.cancel()
                 } label: {
-                    Label("Dừng", systemImage: "stop.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(appearance.danger)
+                    Label("Dừng", systemImage: "stop.circle.fill")
+                        .foregroundStyle(.red)
                 }
                 .accessibilityLabel("Dừng trợ lý")
             } else {
-                Button("Mới", systemImage: "square.and.pencil") {
+                Button {
                     _ = container.createSession()
+                } label: {
+                    Image(systemName: "square.and.pencil")
                 }
-                .accessibilityLabel("Tạo phiên mới")
+                .accessibilityLabel("Tạo phiên chat mới")
             }
+
+            Menu {
+                Picker("Chế độ duyệt AI", selection: $approvalPolicy) {
+                    ForEach(ApprovalPolicy.allCases) { policy in
+                        Text(policy.rawValue).tag(policy)
+                    }
+                }
+                Toggle("Tự động lặp (Auto-loop)", isOn: $continuousLoop)
+                Divider()
+                Button {
+                    showDiagnostics = true
+                } label: {
+                    Label(
+                        diagnostics.errorCount > 0 ? "Chẩn đoán (\(diagnostics.errorCount) lỗi)" : "Chẩn đoán & Kỹ năng (\(activeAgent.resolvedSkillIDs.count))",
+                        systemImage: diagnostics.errorCount > 0 ? "exclamationmark.triangle" : "checkmark.shield"
+                    )
+                }
+                Button {
+                    showProviderSetup = true
+                } label: {
+                    Label("Cấu hình \(activeProvider.name)", systemImage: "key.fill")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("Tùy chọn trợ lý")
         }
     }
 
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: appearance.spacing) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     if needsProviderAuth {
                         authSetupBanner
                     }
@@ -218,31 +231,15 @@ struct AgentConsoleView: View {
                         heroEmptyState
                     }
                     ForEach(session?.messages ?? []) { message in
-                        MessageBubbleView(message: message)
+                        MessageBubbleView(message: message, accentColor: agentAccent)
                     }
                     if running && runSession == session?.id {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small).tint(agentAccent)
-                                Text(status.isEmpty ? "Đang suy luận..." : status)
-                                    .font(.caption.monospaced().weight(.medium))
-                                    .foregroundStyle(agentAccent)
-                            }
-                            if !stream.isEmpty {
-                                Text(verbatim: stream)
-                                    .font(.body)
-                                    .foregroundStyle(appearance.text)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(appearance.spacing)
-                        .background(appearance.panel, in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(agentAccent.opacity(0.35), lineWidth: 0.75))
+                        streamingReplyView
                     }
                     Color.clear.frame(height: 1).id("agent-end")
                 }
-                .padding(appearance.spacing)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: session?.messages.count) { _, _ in proxy.scrollTo("agent-end", anchor: .bottom) }
@@ -250,13 +247,28 @@ struct AgentConsoleView: View {
         }
     }
 
-    private var authSetupBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var streamingReplyView: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "key.fill").foregroundStyle(appearance.warning)
+                ProgressView().controlSize(.small).tint(agentAccent)
+                Text(status.isEmpty ? "Đang suy luận..." : status)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            if !stream.isEmpty {
+                DeckMarkdown(source: stream)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var authSetupBanner: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "key.fill").foregroundStyle(.orange)
                 Text("Chưa kết nối \(activeProvider.name)")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(appearance.text)
+                    .foregroundStyle(.primary)
             }
             Text("Hãy nhập API Key, đăng nhập OAuth 2.0, bật PC Bridge hoặc chạy mô hình Apple trên máy để \(activeAgent.name) hoạt động.")
                 .font(.caption)
@@ -275,22 +287,28 @@ struct AgentConsoleView: View {
                 .font(.caption.weight(.semibold))
             }
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(appearance.panel, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(appearance.warning.opacity(0.45), lineWidth: 0.75))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var heroEmptyState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 18) {
+            VStack(spacing: 8) {
+                Image(systemName: activeAgent.icon)
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(agentAccent)
+                    .frame(width: 58, height: 58)
+                    .background(agentAccent.opacity(0.14), in: Circle())
                 Text(activeAgent.name)
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(appearance.text)
-                Text(activeAgent.role)
-                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                Text("\(activeAgent.role) · \(activeModelLabel)")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
+            .padding(.top, 12)
 
             HStack(spacing: 8) {
                 ForEach(["codex", "agy"], id: \.self) { id in
@@ -302,19 +320,21 @@ struct AgentConsoleView: View {
                         } label: {
                             Label(id == "codex" ? "Codex (ChatGPT)" : "AGY (Gemini)", systemImage: target.icon)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(selected ? .black : appearance.text)
+                                .foregroundStyle(selected ? .white : .primary)
                                 .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .padding(.vertical, 9)
                                 .frame(maxWidth: .infinity)
-                                .background(selected ? tint : appearance.panel, in: RoundedRectangle(cornerRadius: 10))
-                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? .clear : appearance.border, lineWidth: 0.75))
+                                .background(
+                                    selected ? tint.opacity(0.85) : Color(.secondarySystemGroupedBackground),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
                         }
                     }
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("TÁC VỤ NHANH")
+                Text("GỢI Ý TÁC VỤ")
                     .font(.caption2.weight(.semibold))
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
@@ -332,7 +352,7 @@ struct AgentConsoleView: View {
                         HStack(spacing: 10) {
                             Text(sample)
                                 .font(.footnote)
-                                .foregroundStyle(appearance.text)
+                                .foregroundStyle(.primary)
                                 .multilineTextAlignment(.leading)
                             Spacer()
                             Image(systemName: "arrow.up.right")
@@ -340,14 +360,13 @@ struct AgentConsoleView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(12)
-                        .background(appearance.panel, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance.border, lineWidth: 0.75))
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .disabled(running || hasCheckpoint)
                 }
             }
         }
-        .padding(.top, 8)
+        .frame(maxWidth: .infinity)
     }
 
     private var composer: some View {
@@ -361,12 +380,14 @@ struct AgentConsoleView: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(appearance.accent)
+                    .tint(agentAccent)
                     Spacer()
                     Button("Bỏ qua", role: .destructive) { discardCheckpoint() }
                         .font(.caption.weight(.medium))
                 }
+                .padding(.horizontal, 16)
             }
+
             if !attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -380,8 +401,7 @@ struct AgentConsoleView: View {
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: 56, height: 56)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(appearance.border, lineWidth: 0.75))
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                         .overlay(alignment: .topTrailing) {
                                             Image(systemName: "xmark.circle.fill")
                                                 .font(.caption)
@@ -389,60 +409,81 @@ struct AgentConsoleView: View {
                                                 .padding(3)
                                         }
                                 } else {
-                                    Label("Remove", systemImage: "xmark.circle")
+                                    Label("Bỏ ảnh", systemImage: "xmark.circle")
                                 }
                             }
-                            .accessibilityLabel("Remove attachment")
+                            .accessibilityLabel("Xóa ảnh đính kèm")
                         }
                     }
+                    .padding(.horizontal, 16)
                 }
             }
-            HStack(alignment: .bottom, spacing: 10) {
+
+            HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     PhotosPicker(selection: $photoItems, maxSelectionCount: max(1, 4 - attachments.count), matching: .images) {
-                        Label("Photos", systemImage: "photo.on.rectangle")
+                        Label("Ảnh từ thư viện", systemImage: "photo.on.rectangle")
                     }.disabled(attachments.count >= 4)
-                    Button("Files", systemImage: "folder") { showFiles = true }
+                    Button("Chọn tệp", systemImage: "folder") { showFiles = true }
                     Divider()
-                    Button("Paste Image", systemImage: "photo.on.rectangle.angled") { pasteImage() }
-                    Button("Paste Text", systemImage: "doc.on.clipboard") {
+                    Button("Dán ảnh", systemImage: "photo.on.rectangle.angled") { pasteImage() }
+                    Button("Dán chữ", systemImage: "doc.on.clipboard") {
                         if let text = UIPasteboard.general.string { prompt += text }
                     }
-                    Button("Smart Paste", systemImage: "clipboard") {
+                    Button("Dán thông minh", systemImage: "clipboard") {
                         if UIPasteboard.general.hasImages { pasteImage() }
                         else if let text = UIPasteboard.general.string { prompt += text }
                     }
                 } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(appearance.accent)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, height: 34)
+                        .background(Color(.tertiarySystemFill), in: Circle())
                 }
-                .accessibilityLabel("Add attachment")
+                .accessibilityLabel("Thêm tệp đính kèm")
 
-                TextField("Nhắn cho \(activeAgent.name) hoặc dán chữ/ảnh...", text: $container.agentDraft, axis: .vertical)
-                    .lineLimit(1...4)
+                TextField("Nhắn cho \(activeAgent.name)...", text: $container.agentDraft, axis: .vertical)
+                    .lineLimit(1...5)
                     .focused($composerFocused)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 7)
 
-                Button {
-                    send(resume: false)
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.subheadline.weight(.bold))
-                        .frame(minWidth: 44, minHeight: 44)
+                if running {
+                    Button {
+                        container.agentTask?.cancel()
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Color.red, in: Circle())
+                    }
+                    .accessibilityLabel("Dừng phản hồi")
+                } else {
+                    Button {
+                        send(resume: false)
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(canSend ? agentAccent : Color(.tertiarySystemFill), in: Circle())
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel("Gửi tin nhắn")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(activeAgent.id == "agy" ? appearance.info : appearance.accent)
-                .accessibilityLabel("Send message")
-                .disabled(running || hasCheckpoint || (prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty))
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .modifier(DeckSurface(appearance: appearance))
-        .padding(.horizontal, appearance.spacing)
-        .padding(.bottom, 10)
+        .padding(.top, 6)
+    }
+
+    private var canSend: Bool {
+        !running && !hasCheckpoint && (!prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
     private func switchAgent(_ agent: AgentProfile) {
@@ -477,7 +518,6 @@ struct AgentConsoleView: View {
             AgentCheckpoint.self, fileName: container.checkpointFile(for: session.id)
         ) else { hasCheckpoint = false; return }
         hasCheckpoint = !container.hasCompletedTurn(user: saved.user.id, session: session.id)
-
     }
 
     private func discardCheckpoint() {
@@ -513,7 +553,7 @@ struct AgentConsoleView: View {
         }
         runSession = session.id
         stream = ""
-        status = "Connecting..."
+        status = "Đang kết nối..."
         let autoLoop = continuousLoop && !resume
         container.agentTask = Task {
             defer {
@@ -543,7 +583,7 @@ struct AgentConsoleView: View {
                 let nextResult = await container.agentRuntime.runTurn(
                     agent: agent, provider: provider, history: latestHistory, userPrompt: followPrompt,
                     checkpointID: session.id.uuidString, userID: followUser.id,
-                    resume: false, onStream: { stream = $0 }, onStatus: { status = "Loop \(cycle): \($0)" }
+                    resume: false, onStream: { stream = $0 }, onStatus: { status = "Vòng \(cycle): \($0)" }
                 )
                 container.finishTurn(nextResult, user: followUser.id, session: session.id)
                 lastComplete = nextResult.complete
@@ -556,18 +596,56 @@ struct AgentConsoleView: View {
 struct MessageBubbleView: View {
     @EnvironmentObject private var container: AppContainer
     let message: ChatMessage
+    let accentColor: Color
     @State private var copied = false
-    private let appearance = DeckAppearance()
-    init(message: ChatMessage) { self.message = message }
+
+    init(message: ChatMessage, accentColor: Color = .accentColor) {
+        self.message = message
+        self.accentColor = accentColor
+    }
 
     private var isUser: Bool { message.role == .user }
 
     var body: some View {
+        if isUser {
+            userMessageView
+        } else {
+            assistantMessageView
+        }
+    }
+
+    private var userMessageView: some View {
+        HStack {
+            Spacer(minLength: 44)
+            VStack(alignment: .trailing, spacing: 8) {
+                attachmentsView
+                if !message.content.isEmpty {
+                    Text(message.content)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(accentColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contextMenu {
+                            Button("Sao chép", systemImage: "doc.on.doc") {
+                                UIPasteboard.general.string = message.content
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private var assistantMessageView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(isUser ? "Bạn" : "Trợ lý AI", systemImage: isUser ? "person.crop.circle.fill" : "sparkles")
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isUser ? appearance.accent : appearance.info)
+                    .foregroundStyle(accentColor)
+                Text("Trợ lý AI")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 if !message.content.isEmpty {
                     Button {
@@ -577,24 +655,14 @@ struct MessageBubbleView: View {
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.caption)
-                            .foregroundStyle(copied ? appearance.accent : .secondary)
+                            .foregroundStyle(copied ? accentColor : .secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Copy message")
+                    .accessibilityLabel("Sao chép phản hồi")
                 }
             }
 
-            ForEach(message.attachments ?? []) { attachment in
-                if let image = UIImage(contentsOfFile: container.workspace.imageURL(attachment).path) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 230)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(appearance.border, lineWidth: 0.75))
-                        .accessibilityLabel("Attached image")
-                }
-            }
+            attachmentsView
 
             if !message.content.isEmpty {
                 DeckMarkdown(source: message.content)
@@ -608,38 +676,40 @@ struct MessageBubbleView: View {
                             UIPasteboard.general.string = call.diff ?? call.output
                         }
                         .font(.caption)
-                        .foregroundStyle(appearance.accent)
+                        .foregroundStyle(accentColor)
                     }
                     .padding(.top, 6)
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: call.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundStyle(call.succeeded ? appearance.accent : appearance.danger)
+                            .foregroundStyle(call.succeeded ? .green : .red)
                         Text(call.name)
                             .font(.caption.monospaced().weight(.semibold))
-                            .foregroundStyle(appearance.text)
+                            .foregroundStyle(.primary)
                         Spacer()
                         Text("\(call.durationMs) ms")
-                            .font(.caption2.monospaced())
-                            .monospacedDigit()
+                            .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(10)
-                .background(appearance.background, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(appearance.border, lineWidth: 0.5))
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(appearance.spacing)
-        .background(
-            isUser ? appearance.accent.opacity(0.11) : appearance.panel,
-            in: RoundedRectangle(cornerRadius: 16)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(isUser ? appearance.accent.opacity(0.28) : appearance.border, lineWidth: 0.75)
-        )
-        .padding(isUser ? .leading : .trailing, isUser ? 28 : 0)
+    }
+
+    @ViewBuilder
+    private var attachmentsView: some View {
+        ForEach(message.attachments ?? []) { attachment in
+            if let image = UIImage(contentsOfFile: container.workspace.imageURL(attachment).path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 230)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityLabel("Ảnh đính kèm")
+            }
+        }
     }
 }

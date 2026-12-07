@@ -14,35 +14,30 @@ struct AudioStudioView: View {
                 recorderDeck
                 if !audio.lastTranscript.isEmpty { transcriptCard }
             }
-            .listRowBackground(appearance.panel)
             Section("Bản ghi âm đã lưu (\(audio.clips.count))") {
                 if audio.clips.isEmpty {
                     Text("Chưa có bản ghi âm nào.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .listRowBackground(appearance.panel)
                 }
                 ForEach(audio.clips) { clip in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(clip.fileName)
                             .font(.subheadline.monospaced().weight(.semibold))
-                            .foregroundStyle(appearance.text)
+                            .foregroundStyle(.primary)
                         Text(String(format: "%.1fs · %.2f MB", clip.durationSeconds, Double(clip.sizeBytes) / 1_048_576))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         clipActions(clip)
                     }
-                    .listRowBackground(appearance.panel)
                     .swipeActions {
                         Button("Xóa", role: .destructive) { audio.deleteClip(clip) }
                     }
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(appearance.background)
+        .listStyle(.insetGrouped)
         .navigationTitle("Phòng thu Âm thanh")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear { audio.refreshClips() }
         .onDisappear {
             transcription?.cancel()

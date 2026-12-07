@@ -44,10 +44,9 @@ struct WorkspaceVaultView: View {
     var body: some View {
         NavigationStack {
             mainContent
-                .scrollContentBackground(.hidden)
-                .background(appearance.background)
+                .listStyle(.insetGrouped)
                 .navigationTitle("Tệp tin")
-                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.large)
                 .searchable(text: $searchText, prompt: "Tìm tệp...")
                 .toolbar { vaultToolbar }
                 .onAppear {
@@ -281,7 +280,6 @@ struct WorkspaceVaultView: View {
                 Text("Không có tệp phù hợp. Chạm + để tạo hoặc nhập tệp từ iOS.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .listRowBackground(appearance.panel)
             } else {
                 ForEach(filteredFiles) { item in
                     Button {
@@ -295,7 +293,7 @@ struct WorkspaceVaultView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.relativePath)
                                     .font(.system(size: 13, design: .monospaced))
-                                    .foregroundStyle(appearance.text)
+                                    .foregroundStyle(.primary)
                                 Text("\(item.sizeBytes) byte")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
@@ -303,7 +301,6 @@ struct WorkspaceVaultView: View {
                             Spacer()
                         }
                     }
-                    .listRowBackground(appearance.panel)
                     .contextMenu {
                         if !item.isDirectory, let url = try? container.workspace.resolveWorkspacePath(item.relativePath) {
                             Button("Mở trình soạn thảo Code/Chữ", systemImage: "pencil") { openEditor(item.relativePath) }
@@ -330,7 +327,6 @@ struct WorkspaceVaultView: View {
                 Text("Chưa có video nào. Mở Camera hoặc chạy `cam rec --blackout` trong Terminal.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .listRowBackground(appearance.panel)
             } else {
                 ForEach(camera.recordings) { rec in
                     HStack {
@@ -344,7 +340,7 @@ struct WorkspaceVaultView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(rec.fileName)
                                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(appearance.text)
+                                        .foregroundStyle(.primary)
                                     Text(String(format: "%.1fs · %.2f MB", rec.durationSeconds, Double(rec.sizeBytes) / 1_048_576.0))
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
@@ -360,9 +356,8 @@ struct WorkspaceVaultView: View {
                         }
                         .buttonStyle(.borderless)
                     }
-                    .listRowBackground(appearance.panel)
                     .swipeActions {
-                        Button("Delete", role: .destructive) { camera.deleteRecording(rec) }
+                        Button("Xóa", role: .destructive) { camera.deleteRecording(rec) }
                     }
                 }
             }
@@ -378,7 +373,7 @@ struct WorkspaceVaultView: View {
                         .foregroundStyle(entry.isError ? appearance.danger : appearance.accent)
                     Text(entry.summary)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(appearance.text)
+                        .foregroundStyle(.primary)
                     Spacer()
                     Text(entry.timestamp, style: .time)
                         .font(.caption2.monospacedDigit())
@@ -392,7 +387,6 @@ struct WorkspaceVaultView: View {
                 }
             }
             .padding(.vertical, 2)
-            .listRowBackground(appearance.panel)
         }
     }
 
