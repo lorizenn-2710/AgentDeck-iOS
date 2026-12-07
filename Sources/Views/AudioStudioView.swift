@@ -15,9 +15,9 @@ struct AudioStudioView: View {
                 if !audio.lastTranscript.isEmpty { transcriptCard }
             }
             .listRowBackground(appearance.panel)
-            Section("Saved Audio Clips (\(audio.clips.count))") {
+            Section("Bản ghi âm đã lưu (\(audio.clips.count))") {
                 if audio.clips.isEmpty {
-                    Text("No recordings yet.")
+                    Text("Chưa có bản ghi âm nào.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .listRowBackground(appearance.panel)
@@ -34,14 +34,14 @@ struct AudioStudioView: View {
                     }
                     .listRowBackground(appearance.panel)
                     .swipeActions {
-                        Button("Delete", role: .destructive) { audio.deleteClip(clip) }
+                        Button("Xóa", role: .destructive) { audio.deleteClip(clip) }
                     }
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .background(appearance.background)
-        .navigationTitle("Audio Studio")
+        .navigationTitle("Phòng thu Âm thanh")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { audio.refreshClips() }
         .onDisappear {
@@ -69,7 +69,7 @@ struct AudioStudioView: View {
                     else { _ = await audio.startRecording() }
                 }
             } label: {
-                Label(audio.isRecording ? "Stop & Save Audio" : "Start Background Recording",
+                Label(audio.isRecording ? "Dừng & Lưu Âm thanh" : "Bắt đầu Ghi âm Nền",
                       systemImage: audio.isRecording ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .multilineTextAlignment(.center)
@@ -77,7 +77,7 @@ struct AudioStudioView: View {
             .buttonStyle(.borderless)
             .background(audio.isRecording ? appearance.danger : appearance.accent, in: RoundedRectangle(cornerRadius: 12))
             .foregroundStyle(.black)
-            Picker("Transcription language", selection: $locale) {
+            Picker("Ngôn ngữ nhận dạng", selection: $locale) {
                 Text("Tiếng Việt").tag("vi-VN")
                 Text("English").tag("en-US")
             }
@@ -86,7 +86,7 @@ struct AudioStudioView: View {
 
     private var transcriptCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Transcript")
+            Text("Văn bản bóc băng")
                 .font(.headline)
                 .foregroundStyle(appearance.text)
             Text(audio.lastTranscript)
@@ -101,11 +101,11 @@ struct AudioStudioView: View {
 
     @ViewBuilder
     private var transcriptActions: some View {
-        Button("Send to Agent", systemImage: "arrow.up.right") {
-            container.addToAgentDraft("Summarize and extract action items from this audio transcript:\n\n" + audio.lastTranscript)
+        Button("Gửi cho Trợ lý AI", systemImage: "arrow.up.right") {
+            container.addToAgentDraft("Hãy tóm tắt và rút ra các ý chính từ bản ghi âm sau:\n\n" + audio.lastTranscript)
         }
         .buttonStyle(.borderless)
-        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = audio.lastTranscript }
+        Button("Chép", systemImage: "doc.on.doc") { UIPasteboard.general.string = audio.lastTranscript }
             .buttonStyle(.borderless)
     }
 

@@ -166,6 +166,59 @@ final class PythonRuntimeService: @unchecked Sendable {
         return (result.combinedOutput, result.exitCode == 0)
     }
 
+    /// Scans installed wheels' `*.dist-info/entry_points.txt` for `[console_scripts]`.
+    func consoleScripts() -> [String: String] {
+        guard let items = try? fm.contentsOfDirectory(at: sitePackagesURL, includingPropertiesForKeys: nil) else {
+            return [:]
+        }
+        var scripts: [String: String] = [:]
+        for dir in items where dir.lastPathComponent.hasSuffix(".dist-info") {
+            let entryURL = dir.appendingPathComponent("entry_points.txt")
+            guard let text = try? String(contentsOf: entryURL, encoding: .utf8) else { continue }
+            var inConsoleSection = false
+            for rawLine in text.components(separatedBy: .newlines) {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") { continue }
+                if line.hasPrefix("[") && line.hasSuffix("]") {
+                    inConsoleSection = line == "[console_scripts]"
+                    continue
+                }
+                guard inConsoleSection, let eq = line.firstIndex(of: "=") else { continue }
+                let cmd = line[..<eq].trimmingCharacters(in: .whitespaces)
+                let target = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if !cmd.isEmpty, target.contains(":") {
+                    scripts[cmd] = target
+                }
+            }
+        }
+        return scripts
+    }
+
+    /// Executes a pip-installed `[console_scripts]` command inside embedded CPython 3.13.
+    func runConsoleScript(
+        command: String,
+        args: [String],
+        workingDir: URL,
+        env: [String: String] = [:],
+        stdin: String? = nil
+    ) async -> PythonRunResult? {
+        let map = consoleScripts()
+        guard let target = map[command] else { return nil }
+        let bootstrap = """
+        import importlib, sys
+        _target = sys.argv.pop(1)
+        _mod_name, _attr_path = _target.split(':', 1)
+        _mod = importlib.import_module(_mod_name)
+        _fn = _mod
+        for _part in _attr_path.split('.'):
+            _fn = getattr(_fn, _part)
+        _rc = _fn()
+        if isinstance(_rc, int) and _rc != 0:
+            sys.exit(_rc)
+        """
+        return await runCode(bootstrap, workingDir: workingDir, argv: [command, target] + args, env: env, stdin: stdin)
+    }
+
     private func normalizePkgName(_ name: String) -> String {
         name.lowercased().replacingOccurrences(of: "[-_.]+", with: "-", options: .regularExpression)
     }

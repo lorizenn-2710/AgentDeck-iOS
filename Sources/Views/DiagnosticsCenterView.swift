@@ -23,22 +23,22 @@ struct DiagnosticsCenterView: View {
         }
         .scrollContentBackground(.hidden)
         .background(appearance.background)
-        .navigationTitle("Diagnostics & Self-Test")
+        .navigationTitle("Chẩn đoán & Tự kiểm tra")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Run All Self-Tests", systemImage: "checkmark.shield") {
+                    Button("Chạy tất cả 10 bài test", systemImage: "checkmark.shield") {
                         Task { _ = await selfTester.runAll() }
                     }
-                    Button("Copy Fix Report for AI", systemImage: "doc.on.doc") {
+                    Button("Chép báo cáo sửa lỗi cho AI", systemImage: "doc.on.doc") {
                         exportAndCopyReport()
                     }
-                    Button("Ask Active Agent to Diagnose", systemImage: "sparkles") {
+                    Button("Gửi cho Trợ lý AI tự sửa", systemImage: "sparkles") {
                         askAgentToDiagnose()
                     }
                     Divider()
-                    Button("Clear Diagnostic Logs", systemImage: "trash", role: .destructive) {
+                    Button("Xóa nhật ký lỗi", systemImage: "trash", role: .destructive) {
                         diagnostics.clear()
                     }
                 } label: {
@@ -51,31 +51,31 @@ struct DiagnosticsCenterView: View {
 
     private var telemetrySection: some View {
         let info = diagnostics.deviceTelemetry()
-        return Section("Live Device & App Telemetry") {
-            LabeledContent("Version", value: info["appVersion"] ?? "-")
-            LabeledContent("OS / Device", value: "\(info["osVersion"] ?? "-") (\(info["deviceModel"] ?? "-"))")
-            LabeledContent("Memory · Thermal", value: "\(info["residentMemory"] ?? "-") · \(info["thermalState"] ?? "-")")
-            LabeledContent("Free Storage", value: info["freeDisk"] ?? "-")
-            LabeledContent("Errors / Fatals", value: "\(diagnostics.errorCount) / \(diagnostics.events.count)")
+        return Section("Thông số thiết bị & Ứng dụng") {
+            LabeledContent("Phiên bản", value: info["appVersion"] ?? "-")
+            LabeledContent("Hệ điều hành", value: "\(info["osVersion"] ?? "-") (\(info["deviceModel"] ?? "-"))")
+            LabeledContent("RAM · Nhiệt độ", value: "\(info["residentMemory"] ?? "-") · \(info["thermalState"] ?? "-")")
+            LabeledContent("Dung lượng trống", value: info["freeDisk"] ?? "-")
+            LabeledContent("Lỗi / Crash", value: "\(diagnostics.errorCount) / \(diagnostics.events.count)")
                 .foregroundStyle(diagnostics.errorCount > 0 ? appearance.danger : appearance.accent)
         }
         .listRowBackground(appearance.panel)
     }
 
     private var selfTestSection: some View {
-        Section("On-Device Subsystem Self-Test Suite") {
+        Section("Bộ tự kiểm tra 10 phân hệ trên máy") {
             HStack {
                 Button {
                     Task { _ = await selfTester.runAll() }
                 } label: {
-                    Label(selfTester.isRunning ? "Running Self-Tests…" : "Run All 10 Self-Tests", systemImage: "play.circle.fill")
+                    Label(selfTester.isRunning ? "Đang chạy kiểm tra…" : "Chạy ngay 10 bài test", systemImage: "play.circle.fill")
                         .font(.subheadline.weight(.semibold))
                 }
                 .disabled(selfTester.isRunning)
 
                 Spacer()
 
-                Button("Copy Fix Report") {
+                Button("Chép Báo cáo") {
                     exportAndCopyReport()
                 }
                 .font(.caption.weight(.semibold))
@@ -83,7 +83,7 @@ struct DiagnosticsCenterView: View {
             }
 
             if copiedFeedback {
-                Text("Copied Fix Report to clipboard" + (reportPath.map { " and saved \($0)" } ?? ""))
+                Text("Đã chép báo cáo vào clipboard" + (reportPath.map { " và lưu tại \($0)" } ?? ""))
                     .font(.caption2.monospaced())
                     .foregroundStyle(appearance.accent)
             }
@@ -113,8 +113,8 @@ struct DiagnosticsCenterView: View {
 
     private var eventsSection: some View {
         Section {
-            Picker("Filter", selection: $severityFilter) {
-                Text("All").tag(DiagnosticSeverity?.none)
+            Picker("Lọc", selection: $severityFilter) {
+                Text("Tất cả").tag(DiagnosticSeverity?.none)
                 ForEach(DiagnosticSeverity.allCases) { sev in
                     Text(sev.rawValue.uppercased()).tag(DiagnosticSeverity?.some(sev))
                 }
@@ -122,7 +122,7 @@ struct DiagnosticsCenterView: View {
             .pickerStyle(.segmented)
 
             if filteredEvents.isEmpty {
-                Text("No diagnostic events match filter.")
+                Text("Chưa có lỗi nào được ghi lại.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -154,7 +154,7 @@ struct DiagnosticsCenterView: View {
                 }
             }
         } header: {
-            Text("Unified Error, Crash & Console Stream (\(filteredEvents.count))")
+            Text("Nhật ký Lỗi, Crash & Web Console (\(filteredEvents.count))")
         }
         .listRowBackground(appearance.panel)
     }
@@ -177,7 +177,7 @@ struct DiagnosticsCenterView: View {
     private func askAgentToDiagnose() {
         let report = diagnostics.generateFixReport(tests: selfTester.lastResults)
         container.addToAgentDraft("""
-        Analyze this on-device Diagnostic & Self-Test Fix Report, verify any failing modules in Workspace, and propose exact code fixes:
+        Hãy phân tích báo cáo chẩn đoán & tự kiểm tra dưới đây, kiểm tra lại các tệp liên quan trong Workspace và đề xuất cách sửa chi tiết:
 
         \(String(report.markdown.prefix(3_500)))
         """)

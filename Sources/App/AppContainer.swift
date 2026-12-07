@@ -176,8 +176,34 @@ final class AppContainer: ObservableObject {
             authSession: auth
         )
         self.shell.attach(container: self)
+        seedStarterWorkspaceIfEmpty()
 
         logger.log(.system, "AgentDeck v3 booted", detail: "python=\(py.isCompiledIn) agents=\(loadedAgents.count) plugins=\(loadedPlugins.count)")
+    }
+
+    private func seedStarterWorkspaceIfEmpty() {
+        let userFiles = workspace.listAllFilesRecursive().filter {
+            !$0.isDirectory && !$0.relativePath.hasPrefix(".agentdeck")
+        }
+        guard userFiles.isEmpty else { return }
+        let samplePy = """
+        import os, platform, sys
+
+        print("Xin chào từ AgentDeck iOS!")
+        print("Python:", sys.version.split()[0], "| Kiến trúc:", platform.machine())
+        print("Thư mục hiện tại:", os.getcwd())
+        """
+        let guideMD = """
+        # Bắt đầu nhanh với AgentDeck iOS
+
+        - Gõ `python3 hello.py` hoặc `edit hello.py` trong tab **Terminal**.
+        - Cài công cụ CLI thuần Python ngay trên iPhone: `apt install cowsay` rồi chạy `cowsay Xin chao`.
+        - Xem & chỉnh sửa tệp (Code / Hex / Plist / SQLite) trong tab **Tệp tin**.
+        - Vào tab **Trợ lý AI** → cấu hình API Key / OAuth / Remote Bridge để dùng Codex & AGY.
+        """
+        try? workspace.writeFile("hello.py", content: samplePy)
+        try? workspace.writeFile("notes/bat-dau.md", content: guideMD)
+        _ = try? webServer.scaffoldStarterWebProject(in: "web-demo")
     }
 
     var activeAgent: AgentProfile {

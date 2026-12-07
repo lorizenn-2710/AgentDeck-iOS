@@ -17,7 +17,7 @@ struct SystemSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("AI Providers & CLIs (Keychain Encrypted)") {
+                Section("Nhà cung cấp AI & CLI (Mã hóa Keychain)") {
                     ForEach(container.providers) { provider in
                         Button {
                             editingProvider = provider
@@ -35,7 +35,7 @@ struct SystemSettingsView: View {
                                 }
                                 Spacer()
                                 if provider.kind == .appleFoundation {
-                                    Text("ON-DEVICE")
+                                    Text("TRÊN MÁY")
                                         .font(.caption2.bold())
                                         .foregroundStyle(appearance.info)
                                         .padding(.horizontal, 8)
@@ -45,7 +45,7 @@ struct SystemSettingsView: View {
                                     let hasKey = !KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
                                     let hasOAuth = authSession.hasOAuthToken(for: provider)
                                     let isBridge = provider.resolvedAuthMode == .remoteBridge
-                                    let badgeText = isBridge ? "BRIDGE" : (hasOAuth && provider.resolvedAuthMode == .oauthPKCE ? "OAUTH" : (hasKey ? "KEY SET" : "NO KEY"))
+                                    let badgeText = isBridge ? "BRIDGE" : (hasOAuth && provider.resolvedAuthMode == .oauthPKCE ? "OAUTH" : (hasKey ? "ĐÃ CÀI KEY" : "CHƯA CÓ KEY"))
                                     let ready = isBridge || (provider.resolvedAuthMode == .oauthPKCE ? hasOAuth : hasKey)
                                     Text(badgeText)
                                         .font(.caption2.bold())
@@ -60,34 +60,34 @@ struct SystemSettingsView: View {
                     }
                 }
 
-                Section("Embedded Runtimes & Device") {
-                    LabeledContent("OS", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                    LabeledContent("CPython Runtime", value: container.pythonRuntime.isCompiledIn ? "Embedded (\(container.pythonRuntime.versionString.prefix(12)))" : "Requires CI / fetch_python_ios.sh")
-                    LabeledContent("PyPI Packages", value: "\(container.pythonRuntime.pipList().count) in site-packages")
+                Section("Môi trường & Thiết bị") {
+                    LabeledContent("Hệ điều hành", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
+                    LabeledContent("CPython Runtime", value: container.pythonRuntime.isCompiledIn ? "Đã nhúng (\(container.pythonRuntime.versionString.prefix(12)))" : "Thiếu framework")
+                    LabeledContent("Gói PyPI đã cài", value: "\(container.pythonRuntime.pipList().count) gói")
                     LabeledContent("JavaScript Engine", value: "JavaScriptCore (ES6)")
-                    LabeledContent("Camera Permission", value: authLabel(AVCaptureDevice.authorizationStatus(for: .video)))
-                    LabeledContent("Microphone Permission", value: authLabel(AVCaptureDevice.authorizationStatus(for: .audio)))
-                    LabeledContent("Free Storage", value: String(format: "%.2f GB", Double(container.workspace.availableDiskBytes()) / 1_073_741_824.0))
+                    LabeledContent("Quyền Camera", value: authLabel(AVCaptureDevice.authorizationStatus(for: .video)))
+                    LabeledContent("Quyền Micro", value: authLabel(AVCaptureDevice.authorizationStatus(for: .audio)))
+                    LabeledContent("Bộ nhớ trống", value: String(format: "%.2f GB", Double(container.workspace.availableDiskBytes()) / 1_073_741_824.0))
                 }
 
-                Section("Workflow & Security") {
-                    NavigationLink("Appearance & App Icon") { DeckAppearanceSettings() }
-                    NavigationLink("Extra Keys") { ExtraKeySettings() }
-                    NavigationLink("Remote Host (PC CLI Bridge)") { RemoteBridgeSettings() }
+                Section("Quy trình & Bảo mật") {
+                    NavigationLink("Giao diện & Biểu tượng ứng dụng") { DeckAppearanceSettings() }
+                    NavigationLink("Phím tắt Terminal") { ExtraKeySettings() }
+                    NavigationLink("Máy chủ điều khiển từ xa (PC Bridge)") { RemoteBridgeSettings() }
                     NavigationLink {
                         DiagnosticsCenterView()
                     } label: {
                         HStack {
-                            Text("Diagnostics & Self-Test")
+                            Text("Chẩn đoán & Tự kiểm tra")
                             Spacer()
                             if diagnostics.errorCount > 0 {
-                                Text("\(diagnostics.errorCount) ERR")
+                                Text("\(diagnostics.errorCount) LỖI")
                                     .font(.caption2.monospaced().bold())
                                     .foregroundStyle(appearance.danger)
                             }
                         }
                     }
-                    Toggle("Face ID / Passcode Lock", isOn: Binding(
+                    Toggle("Khóa Face ID / Mật mã", isOn: Binding(
                         get: { biometrics.isEnabled },
                         set: { enabled in
                             if enabled { Task { await biometrics.enable() } }
@@ -97,19 +97,19 @@ struct SystemSettingsView: View {
                     if let error = biometrics.lastError, !biometrics.isEnabled {
                         Text(error).font(.footnote).foregroundStyle(appearance.danger)
                     }
-                    Picker("Approval policy", selection: $approvalPolicy) {
+                    Picker("Chế độ duyệt AI", selection: $approvalPolicy) {
                         ForEach(ApprovalPolicy.allCases) { policy in Text(policy.rawValue).tag(policy) }
                     }
                 }
 
-                Section("GitHub Self-Update Token (Optional)") {
-                    SecureField("ghp_... (repo + workflow scope for CI patch push)", text: $githubPAT)
+                Section("Token GitHub tự cập nhật (Tùy chọn)") {
+                    SecureField("ghp_... (quyền repo + workflow để đẩy bản vá CI)", text: $githubPAT)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     HStack {
-                        Button("Save PAT") {
+                        Button("Lưu Token PAT") {
                             let ok = KeychainStore.shared.save(githubPAT, for: "provider.github.pat")
-                            githubFeedback = ok ? "Saved GitHub PAT in Keychain." : "Failed to save PAT."
+                            githubFeedback = ok ? "Đã lưu GitHub PAT vào Keychain." : "Không thể lưu Token."
                         }
                         if !githubFeedback.isEmpty {
                             Spacer()
@@ -123,7 +123,7 @@ struct SystemSettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(appearance.background)
-            .navigationTitle("System")
+            .navigationTitle("Hệ thống")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editingProvider) { provider in
                 ProviderEditSheet(provider: provider, initialAPIKey: apiKeyInput) { updated, newKey in

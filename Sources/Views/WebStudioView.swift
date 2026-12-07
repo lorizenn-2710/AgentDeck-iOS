@@ -251,19 +251,19 @@ struct WebStudioView: View {
                 devToolsDrawer
             }
         }
-        .navigationTitle(studioMode == 0 ? "Web Browser" : "Web Studio")
+        .navigationTitle(studioMode == 0 ? "Trình duyệt Web" : "Web Studio")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refreshHTMLFiles() }
         .alert("Web Studio", isPresented: Binding(get: { statusAlert != nil }, set: { if !$0 { statusAlert = nil } })) {
-            Button("OK") { statusAlert = nil }
+            Button("Đóng") { statusAlert = nil }
         } message: { Text(statusAlert ?? "") }
     }
 
     private var modeHeaderBar: some View {
         HStack(spacing: 8) {
-            Picker("Mode", selection: $studioMode) {
-                Text("Web Browser").tag(0)
-                Text("Local Studio").tag(1)
+            Picker("Chế độ", selection: $studioMode) {
+                Text("Trình duyệt").tag(0)
+                Text("Web Studio").tag(1)
             }
             .pickerStyle(.segmented)
 
@@ -292,7 +292,7 @@ struct WebStudioView: View {
                     Button { browser.goForward() } label: { Image(systemName: "chevron.right") }
                         .disabled(!browser.canGoForward)
 
-                    TextField("Search DuckDuckGo or enter URL…", text: $browser.omnibarText)
+                    TextField("Tìm kiếm hoặc nhập URL...", text: $browser.omnibarText)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption.monospaced())
                         .autocorrectionDisabled()
@@ -300,7 +300,7 @@ struct WebStudioView: View {
                         .submitLabel(.go)
                         .onSubmit {
                             if !browser.navigate(input: browser.omnibarText) {
-                                statusAlert = "Enter a search query or URL."
+                                statusAlert = "Hãy nhập từ khóa tìm kiếm hoặc URL."
                             }
                         }
 
@@ -309,17 +309,17 @@ struct WebStudioView: View {
                     }
 
                     Menu {
-                        Button("Bookmark Page", systemImage: "bookmark") {
+                        Button("Đánh dấu trang", systemImage: "bookmark") {
                             browser.addBookmark(title: browser.pageTitle, url: browser.currentURLString)
                         }
-                        Button("Send Page & Errors to Agent", systemImage: "sparkles") {
+                        Button("Gửi trang & lỗi JS cho AI", systemImage: "sparkles") {
                             sendBrowserContextToAgent()
                         }
-                        Button("Save Snapshot to Workspace", systemImage: "square.and.arrow.down") {
+                        Button("Lưu nội dung trang vào Workspace", systemImage: "square.and.arrow.down") {
                             Task { await savePageSnapshot() }
                         }
                         if let u = URL(string: browser.currentURLString) {
-                            Button("Open in Safari", systemImage: "safari") { openURL(u) }
+                            Button("Mở bằng Safari", systemImage: "safari") { openURL(u) }
                         }
                         Divider()
                         ForEach(browser.bookmarks) { mark in

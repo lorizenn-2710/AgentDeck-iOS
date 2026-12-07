@@ -66,17 +66,59 @@ final class TermuxShellEngine: ObservableObject {
 
     static let builtInCatalog: [CatalogPackage] = [
         CatalogPackage(
+            id: "cowsay",
+            name: "cowsay",
+            category: "cli-python",
+            summary: "Lệnh Terminal kinh điển: gõ `cowsay xin chao` để chạy ngay sau khi cài",
+            kind: .pipBundle(["cowsay"])
+        ),
+        CatalogPackage(
+            id: "httpie",
+            name: "httpie",
+            category: "cli-python",
+            summary: "Trình kiểm tra HTTP/REST đẹp trên Terminal (`http GET https://httpbin.org/get`)",
+            kind: .pipBundle(["httpie"])
+        ),
+        CatalogPackage(
+            id: "yt-dlp",
+            name: "yt-dlp",
+            category: "cli-python",
+            summary: "CLI trích xuất thông tin & tải media/video (`yt-dlp --version`, `yt-dlp -F <url>`)",
+            kind: .pipBundle(["yt-dlp"])
+        ),
+        CatalogPackage(
+            id: "pygments",
+            name: "pygments",
+            category: "cli-python",
+            summary: "Tô màu cú pháp code 500+ ngôn ngữ (`pygmentize` CLI + Python library)",
+            kind: .pipBundle(["Pygments"])
+        ),
+        CatalogPackage(
+            id: "black",
+            name: "black",
+            category: "cli-python",
+            summary: "Tự động format code Python chuẩn PEP8 (`black file.py`)",
+            kind: .pipBundle(["black"])
+        ),
+        CatalogPackage(
+            id: "pytest",
+            name: "pytest",
+            category: "cli-python",
+            summary: "Chạy unit test Python chuyên nghiệp (`pytest`)",
+            kind: .pipBundle(["pytest"])
+        ),
+        CatalogPackage(
             id: "python-net-pack",
             name: "python-net-pack",
             category: "pip-bundle",
-            summary: "Installs pure-Python HTTP/HTML/YAML libs (requests, beautifulsoup4, pyyaml) via PyPI",
+            summary: "Thư viện HTTP/HTML/YAML cho Python 3 (requests, beautifulsoup4, pyyaml)",
             kind: .pipBundle(["requests", "beautifulsoup4", "pyyaml"])
         ),
         CatalogPackage(
             id: "python-rich-cli",
             name: "python-rich-cli",
             category: "pip-bundle",
-            summary: "Installs rich + click + tabulate for building CLI apps in Python 3.13",
+            summary: "Giao diện bảng, màu ANSI & CLI đẹp cho Python 3 (rich, click, tabulate)",
             kind: .pipBundle(["rich", "click", "tabulate"])
         ),
         CatalogPackage(
@@ -196,7 +238,8 @@ final class TermuxShellEngine: ObservableObject {
     func clearOutput() { lines.removeAll() }
 
     private static let commands = ["help", "clear", "codex", "agy", "gemini", "agent", "python3", "python", "pip", "pip3",
-        "git", "node", "js", "pkg", "web", "web-pkg", "rec", "inspect", "cam", "curl", "remote", "pwd", "cd", "ls", "tree", "mkdir", "touch", "cat",
+        "apt", "apt-get", "pkg", "edit", "nano", "vi", "browse", "search",
+        "git", "node", "js", "web", "web-pkg", "rec", "inspect", "cam", "curl", "remote", "pwd", "cd", "ls", "tree", "mkdir", "touch", "cat",
         "head", "tail", "wc", "grep", "sort", "uniq", "sed", "tr", "cut", "diff", "zip", "unzip", "find", "echo",
         "cp", "mv", "rm", "env", "export", "unset", "alias", "which", "history", "whoami", "uname", "date",
         "df", "sysinfo", "sha256", "base64", "json"]
@@ -207,7 +250,8 @@ final class TermuxShellEngine: ObservableObject {
         let token = input.last?.isWhitespace == true ? "" : fragment
         let prefix = String(input.dropLast(token.count))
         if prefix.trimmingCharacters(in: .whitespaces).isEmpty && !token.contains("/") {
-            let names = Set(Self.commands + Array(aliases.keys) + container.plugins.filter(\.isEnabled).map(\.name))
+            let pyBins = Array(container.pythonRuntime.consoleScripts().keys)
+            let names = Set(Self.commands + Array(aliases.keys) + pyBins + container.plugins.filter(\.isEnabled).map(\.name))
             return names.filter { $0.hasPrefix(token) }.sorted().map { $0 + " " }
         }
         let boundary = token.lastIndex(of: "/").map { token.index(after: $0) } ?? token.startIndex
@@ -229,16 +273,14 @@ final class TermuxShellEngine: ObservableObject {
             return "agy>"
         case .shell:
             let dir = currentDir.isEmpty ? "~" : "~/\(currentDir)"
-            return "u0_astrix@ios:\(dir)$"
+            return "astrix@ios:\(dir)$"
         }
     }
 
     func printBanner() {
         lines = [
-            TerminalLine("AgentDeck v3.0 — Termux-Style Dev Environment (iOS 27)"),
-            TerminalLine("Runtimes: CPython 3.13 + pip (PyPI) | JavaScriptCore (node/js) | POSIX Pipes + git"),
-            TerminalLine("AI CLIs:  codex (ChatGPT/OpenAI)  |  agy / gemini (Google Gemini Native)"),
-            TerminalLine("Quick start: 'help' | 'python3 --version' | 'codex --help' | 'agy --help'"),
+            TerminalLine("AgentDeck iOS · Terminal CPython 3.13 + Node/JS + Git + apt/pip"),
+            TerminalLine("Thử ngay: `ls` | `python3 hello.py` | `apt install cowsay` | `edit hello.py` | `help`"),
             TerminalLine("")
         ]
     }
@@ -368,7 +410,8 @@ final class TermuxShellEngine: ObservableObject {
             let command = words[0]
             let args = Array(words.dropFirst())
             if agentOrigin && (["remote", "agent", "codex", "agy", "gemini", "cam", "termux-camera",
-                "env", "export", "unset", "alias", "history", "cd", "clear", "curl", "pkg", "web", "web-pkg", "rec", "inspect"].contains(command)
+                "env", "export", "unset", "alias", "history", "cd", "clear", "curl", "pkg", "apt", "apt-get",
+                "edit", "nano", "vi", "browse", "search", "web", "web-pkg", "rec", "inspect"].contains(command)
                 || !Self.commands.contains(command)) {
                 return ("Use the dedicated agent tool or the interactive Terminal for \(command).", false)
             }
@@ -400,36 +443,30 @@ final class TermuxShellEngine: ObservableObject {
         switch command {
         case "help":
             return ("""
-            AgentDeck v3 — Full Termux-Style CLI Reference:
-              AI CLIs:
-                codex [prompt]             ChatGPT/OpenAI coding agent (empty = interactive REPL)
-                codex login <sk-...>       Save OpenAI API key in Keychain
-                codex model <name>         Set Codex model (e.g. gpt-4.1, o4-mini)
-                agy [prompt]               Google Gemini native coding agent (alias: gemini)
-                agy login <AIza...>        Save Gemini API key in Keychain
-                agy model <name>           Set Gemini model (e.g. gemini-2.5-pro, gemini-2.5-flash)
-                agent [list|use|run|...]   Switch or run any installed AI agent
-              Python & Packages:
-                python3 [-V|-c code|-m mod|file.py]   Embedded native CPython 3.13
-                pip install -r requirements.txt         Install pure-Python PyPI wheels
-                pip list | show | uninstall | freeze    Manage installed packages
-                pkg [search|list|install|install-url|remove]   Termux-style package manager
-                node / js [-e code|-f file.js|file.js]         JavaScriptCore ES6 runtime
-              Files, Pipes & VCS:
-                pwd, cd, ls [-la], tree, mkdir, touch, cat, head, tail, wc, grep, find
-                sed 's/a/b/g', sort, uniq, cut, tr, diff, cp, mv, rm, zip, unzip
-                git [init|status|add|commit -m|log|diff|checkout]
-              Net, Crypto & System:
-                curl [-X METHOD] [-H 'K:V'] [-d BODY] <url>, json, sha256, base64 [-d]
-                remote <command> [args]            Run an action on the configured HTTPS host
-                env, export K=V, unset K, alias, which, whoami, uname, date, df, sysinfo, clear
-              Web, Audio & Binary Tools:
-                web [new [dir]|serve [dir] [port]|stop|status]   Local HTTP server & HTML/CSS/JS studio
-                web-pkg install <pkg> [dir]                      Download offline JS/CSS libs from jsDelivr
-                rec [start|stop|list]                            Background lock-screen audio recorder
-                inspect <file>                                   Mach-O, SHA-256, Plist, SQLite inspector
-              Hardware:
-                cam [status|rec --blackout|stop|list]
+            AgentDeck iOS — Danh sách lệnh Terminal chuẩn:
+              Trợ lý AI CLI:
+                codex [câu hỏi]           Codex (ChatGPT/OpenAI) — bỏ trống để chat trực tiếp
+                codex login <API_KEY>     Lưu OpenAI API key vào Keychain
+                agy [câu hỏi]             AGY (Gemini, alias: gemini)
+                agy login <API_KEY>       Lưu Gemini API key vào Keychain
+              Cài đặt gói & Môi trường thực thi:
+                apt search <tên>          Tìm trong kho gói + PyPI trực tuyến
+                apt install <tên_gói>     Cài CLI Python (vd: cowsay, httpie, yt-dlp, rich-cli)
+                apt list | remove <gói>   Xem / gỡ gói và các lệnh CLI đã cài
+                pip install <gói>         Cài thư viện thuần Python từ PyPI
+                python3 [-c code|file.py] Chạy Python 3.13 ngay trên iPhone
+                node / js <code|file.js>  Chạy JavaScript (JavaScriptCore ES6)
+              Tệp tin, Soạn thảo & Web:
+                edit <tệp> (nano, vi)     Mở trình soạn thảo code tích hợp ngay tại tệp đó
+                browse <url|từ_khóa>      Mở trình duyệt Web ngay trong app
+                search <từ_khóa>          Tìm kiếm web (DuckDuckGo) hiện thẳng kết quả
+                ls, cd, pwd, cat, mkdir, touch, grep, find, sed, diff, zip, unzip
+                git [init|status|add|commit -m|log|diff]
+              Hệ thống & Cầu nối PC:
+                web [new|serve|stop]      Mở máy chủ HTTP/HTML ngay trên iPhone
+                web-pkg install <npm>     Tải thư viện JS/CSS (alpinejs, tailwindcss...)
+                rec / cam / inspect       Thu âm · Camera nền đen · Soi Hex/Plist/SQLite
+                remote <lệnh> [tham_số]   Chạy công cụ Linux thật (gcc/ffmpeg/apt) qua PC Bridge
             """, true)
 
         case "clear":
@@ -888,8 +925,51 @@ final class TermuxShellEngine: ObservableObject {
         case "curl":
             return await runCurl(args: args)
 
-        case "pkg":
+        case "pkg", "apt", "apt-get":
             return await runPkg(args: args, container: container)
+
+        case "edit", "nano", "vi":
+            guard let target = args.first else {
+                return ("Cách dùng: edit <tên_tệp>  (ví dụ: edit hello.py)", false)
+            }
+            let rel = resolveRelativePath(target)
+            do {
+                let url = try ws.resolveWorkspacePath(rel)
+                if !FileManager.default.fileExists(atPath: url.path) {
+                    try ws.createFile(rel, content: "")
+                }
+                container.pendingVaultOpenPath = rel
+                container.selectedTab = 3
+                return ("Đang mở '\(rel)' trong trình soạn thảo tab Tệp tin...", true)
+            } catch {
+                return ("edit: \(error.localizedDescription)", false)
+            }
+
+        case "browse":
+            let query = args.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else {
+                return ("Cách dùng: browse <url hoặc từ_khóa>", false)
+            }
+            let ok = container.browser.navigate(input: query)
+            if ok {
+                container.selectedTab = 2
+                return ("Đã nạp '\(container.browser.currentURLString)' vào Trình duyệt (tab Công cụ → Web Studio).", true)
+            }
+            return ("browse: URL hoặc từ khóa không hợp lệ.", false)
+
+        case "search":
+            let query = args.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return ("Cách dùng: search <từ_khóa>", false) }
+            do {
+                let results = try await WebSearchService.search(query: query, maxResults: 6)
+                if results.isEmpty { return ("Không tìm thấy kết quả cho '\(query)'.", true) }
+                let formatted = results.enumerated().map { idx, r in
+                    "\(idx + 1). \(r.title)\n   \(r.url)\n   \(r.snippet)"
+                }.joined(separator: "\n\n")
+                return (formatted, true)
+            } catch {
+                return ("search: \(error.localizedDescription)", false)
+            }
 
         case "agent":
             return await runAgentCLI(args: args, container: container)
@@ -910,6 +990,12 @@ final class TermuxShellEngine: ObservableObject {
             return await runInspectCLI(args: args, container: container)
 
         default:
+            let cwdURL = (try? ws.resolveWorkspacePath(commandDirectory)) ?? ws.filesRootURL
+            if let pyCLI = await container.pythonRuntime.runConsoleScript(
+                command: command, args: args, workingDir: cwdURL, env: env, stdin: stdin
+            ) {
+                return pythonOutput(pyCLI)
+            }
             if let plugin = container.plugins.first(where: { $0.name == command && $0.isEnabled }) {
                 let argStr = args.joined(separator: " ")
                 let jsonArgs = argStr.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{")
@@ -919,7 +1005,7 @@ final class TermuxShellEngine: ObservableObject {
                 if let err = res.error { return ("\(command): \(err)", false) }
                 return (formatJSOutput(res), true)
             }
-            return ("sh: command not found: \(command). Run 'help' or 'pkg search'.", false)
+            return ("sh: không tìm thấy lệnh '\(command)'. Gõ `help`, `apt list`, hoặc `apt search <tên>`.", false)
         }
     }
 
@@ -1200,75 +1286,140 @@ final class TermuxShellEngine: ObservableObject {
         }
     }
 
+    private static let nativeLinuxPackages: [String: String] = [
+        "gcc": "Trên iOS không thể chạy binary ELF biên dịch ngoài sandbox (W^X). Dùng `python3` / `node` tại chỗ hoặc `remote gcc ...` qua PC Bridge.",
+        "g++": "Dùng `remote g++ ...` qua PC Bridge để biên dịch C++ trên máy tính.",
+        "clang": "iOS sandbox chặn chạy trình biên dịch native clang trên thiết bị. Dùng `remote clang ...` qua PC Bridge.",
+        "make": "Dùng `remote make ...` qua PC Bridge hoặc chạy script Python build tại chỗ.",
+        "cmake": "Dùng `remote cmake ...` qua PC Bridge.",
+        "ffmpeg": "Dùng `remote ffmpeg ...` qua PC Bridge (trên iPhone có thể cài `yt-dlp` bằng `apt install yt-dlp`).",
+        "nmap": "Dùng `remote nmap ...` hoặc công cụ Net Lab trong tab Công cụ.",
+        "vim": "Trình soạn thảo tích hợp sẵn trong app: gõ `edit <tên_tệp>`.",
+        "neovim": "Gõ `edit <tên_tệp>` để mở trình soạn thảo code tích hợp.",
+        "tmux": "Không cần tmux: chạy đa tab Terminal/AI/Công cụ ngay trong app.",
+        "docker": "iOS không hỗ trợ Docker daemon cục bộ; dùng `remote docker ...` qua PC Bridge."
+    ]
+
     private func runPkg(args: [String], container: AppContainer) async -> (output: String, succeeded: Bool) {
-        guard let sub = args.first else {
-            return ("usage: pkg [list | search [q] | install <name> | install-url <json_url> | remove <name>]", true)
+        let filtered = args.filter { $0 != "-y" && $0 != "--yes" }
+        guard let sub = filtered.first?.lowercased() else {
+            return ("""
+            Cách dùng apt / pkg:
+              apt update                  Kiểm tra kho gói PyPI & danh mục tích hợp
+              apt search <tên>            Tìm gói trong kho & trên PyPI trực tuyến
+              apt install <tên_gói...>    Cài công cụ CLI thuần Python (vd: cowsay, httpie, yt-dlp, black, rich-cli)
+              apt list                    Liệt kê gói và lệnh CLI đã cài
+              apt remove <tên_gói>        Gỡ gói
+            Lưu ý: iOS sandbox chỉ cho chạy công cụ Python/JS thuần; công cụ Linux ELF (gcc, ffmpeg, nmap...) cần kết nối `remote`.
+            """, true)
         }
         switch sub {
+        case "update":
+            let scriptsCount = container.pythonRuntime.consoleScripts().count
+            return ("Kho gói sẵn sàng: \(Self.builtInCatalog.count) gói cài nhanh + toàn bộ PyPI thuần Python (wheel any). Lệnh CLI hiện có: \(scriptsCount).", true)
+
         case "list":
             let py = container.pythonRuntime.pipList().map { "[pip] \($0.name)==\($0.version)" }
-            let plugins = container.plugins.map { "[js-tool] \($0.name) v\($0.version) (\($0.isEnabled ? "on" : "off"))" }
-            let agents = container.agents.map { "[ai-agent] \($0.id) — \($0.name)" }
-            return ((agents + plugins + py).joined(separator: "\n"), true)
+            let cliBins = container.pythonRuntime.consoleScripts().keys.sorted().map { "[cli] \($0) (gõ trực tiếp để chạy)" }
+            let plugins = container.plugins.map { "[js-tool] \($0.name) v\($0.version) (\($0.isEnabled ? "bật" : "tắt"))" }
+            let agents = container.agents.map { "[ai] \($0.id) — \($0.name)" }
+            return ((cliBins + agents + plugins + py).joined(separator: "\n"), true)
 
         case "search":
-            let q = args.dropFirst().joined(separator: " ")
-            let matches = Self.builtInCatalog.filter {
+            let q = filtered.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            var rows = Self.builtInCatalog.filter {
                 q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.summary.localizedCaseInsensitiveContains(q)
+            }.map { "\($0.name) [\($0.category)] — \($0.summary)" }
+
+            if !q.isEmpty, !q.contains(" "),
+               let url = BoundedHTTP.url("https://pypi.org/pypi/\(q)/json", schemes: ["https"]) {
+                var req = URLRequest(url: url, timeoutInterval: 10)
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                if let (data, resp) = try? await BoundedHTTP.load(req, limit: 256_000, deadline: 10),
+                   (200...299).contains(resp.statusCode),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let info = obj["info"] as? [String: Any] {
+                    let name = info["name"] as? String ?? q
+                    let ver = info["version"] as? String ?? "?"
+                    let summary = info["summary"] as? String ?? ""
+                    rows.insert("\(name)==\(ver) [PyPI trực tuyến] — \(summary)", at: 0)
+                }
             }
-            if matches.isEmpty { return ("No packages matching '\(q)'.", true) }
-            return (matches.map { "\($0.name) [\($0.category)] — \($0.summary)" }.joined(separator: "\n"), true)
+            if let nativeHint = Self.nativeLinuxPackages[q.lowercased()] {
+                rows.append("\(q) [Linux native] — \(nativeHint)")
+            }
+            if rows.isEmpty {
+                return ("Không thấy '\(q)' trong kho. Nếu là gói Python, bạn vẫn có thể thử `apt install \(q)` hoặc `pip install \(q)`.", true)
+            }
+            return (rows.joined(separator: "\n"), true)
 
         case "install":
-            guard let name = args.dropFirst().first else { return ("usage: pkg install <package-name>", false) }
-            guard let pkg = Self.builtInCatalog.first(where: { $0.name == name || $0.id == name }) else {
-                return ("pkg: package '\(name)' not found in catalog. Try `pip install \(name)` for PyPI Python packages.", false)
+            let specs = Array(filtered.dropFirst())
+            guard let first = specs.first else {
+                return ("Cách dùng: apt install <tên_gói>  (ví dụ: apt install cowsay)", false)
             }
-            switch pkg.kind {
-            case .pipBundle(let pkgs):
-                return await container.pythonRuntime.pipInstall(specs: pkgs)
-            case .jsPlugin(let plugin):
-                container.upsertPlugin(plugin)
-                return ("Installed js-tool '\(plugin.name)'.", true)
-            case .agentProfile(let profile):
-                container.upsertAgent(profile)
-                return ("Installed ai-agent '\(profile.name)' (id: \(profile.id)).", true)
+            if let nativeHint = Self.nativeLinuxPackages[first.lowercased()] {
+                return ("Không thể cài '\(first)' trực tiếp trên iOS: \(nativeHint)", false)
             }
+            if specs.count == 1, let pkg = Self.builtInCatalog.first(where: { $0.name == first || $0.id == first }) {
+                switch pkg.kind {
+                case .pipBundle(let pkgs):
+                    let beforeBins = Set(container.pythonRuntime.consoleScripts().keys)
+                    let res = await container.pythonRuntime.pipInstall(specs: pkgs)
+                    let afterBins = Set(container.pythonRuntime.consoleScripts().keys).subtracting(beforeBins).sorted()
+                    let cliHint = afterBins.isEmpty ? "" : "\nLệnh CLI mới sẵn sàng chạy trực tiếp: \(afterBins.joined(separator: ", "))"
+                    return (res.output + cliHint, res.succeeded)
+                case .jsPlugin(let plugin):
+                    container.upsertPlugin(plugin)
+                    return ("Đã cài js-tool '\(plugin.name)'. Gõ `\(plugin.name)` để chạy.", true)
+                case .agentProfile(let profile):
+                    container.upsertAgent(profile)
+                    return ("Đã cài trợ lý AI '\(profile.name)' (id: \(profile.id)).", true)
+                }
+            }
+            let beforeBins = Set(container.pythonRuntime.consoleScripts().keys)
+            let res = await container.pythonRuntime.pipInstall(specs: specs)
+            if res.succeeded {
+                let afterBins = Set(container.pythonRuntime.consoleScripts().keys).subtracting(beforeBins).sorted()
+                let cliHint = afterBins.isEmpty ? "" : "\nLệnh CLI mới sẵn sàng chạy trực tiếp: \(afterBins.joined(separator: ", "))"
+                return (res.output + cliHint, true)
+            }
+            return ("\(res.output)\nGợi ý: apt trên iOS chỉ cài được wheel thuần Python (`--platform=any`). Với tool C/Linux ELF hãy dùng `remote apt install \(first)`.", false)
 
         case "install-url":
-            guard let urlStr = args.dropFirst().first, let url = URL(string: urlStr) else {
-                return ("usage: pkg install-url <https://.../manifest.json>", false)
+            guard let urlStr = filtered.dropFirst().first, let url = BoundedHTTP.url(urlStr, schemes: ["https"]) else {
+                return ("Cách dùng: pkg install-url <https://.../manifest.json>", false)
             }
             do {
-                let (data, _) = try await URLSession.shared.data(from: url)
+                let (data, _) = try await BoundedHTTP.load(URLRequest(url: url, timeoutInterval: 15), limit: 512_000, deadline: 20)
                 let decoder = JSONDecoder()
                 if let plugin = try? decoder.decode(JSToolPlugin.self, from: data) {
                     container.upsertPlugin(plugin)
-                    return ("Installed remote JS plugin '\(plugin.name)' v\(plugin.version).", true)
+                    return ("Đã cài JS plugin '\(plugin.name)' v\(plugin.version).", true)
                 }
                 if let agent = try? decoder.decode(AgentProfile.self, from: data) {
                     container.upsertAgent(agent)
-                    return ("Installed remote AI agent '\(agent.name)' (id: \(agent.id)).", true)
+                    return ("Đã cài trợ lý AI '\(agent.name)' (id: \(agent.id)).", true)
                 }
-                return ("pkg: JSON did not match JSToolPlugin or AgentProfile schema.", false)
+                return ("pkg: JSON không khớp định dạng JSToolPlugin hoặc AgentProfile.", false)
             } catch {
-                return ("pkg: download failed: \(error.localizedDescription)", false)
+                return ("pkg: lỗi tải URL: \(error.localizedDescription)", false)
             }
 
         case "remove", "uninstall":
-            guard let name = args.dropFirst().first else { return ("usage: pkg remove <name>", false) }
+            guard let name = filtered.dropFirst().first else { return ("Cách dùng: apt remove <tên_gói>", false) }
             if let plugin = container.plugins.first(where: { $0.name == name || $0.id == name }) {
                 container.deletePlugin(id: plugin.id)
-                return ("Removed js-tool '\(plugin.name)'.", true)
+                return ("Đã gỡ js-tool '\(plugin.name)'.", true)
             }
             if let agent = container.agents.first(where: { ($0.id == name || $0.name == name) && !$0.isBuiltIn }) {
                 container.deleteAgent(id: agent.id)
-                return ("Removed ai-agent '\(agent.name)'.", true)
+                return ("Đã gỡ trợ lý AI '\(agent.name)'.", true)
             }
             return await container.pythonRuntime.pipUninstall(name)
 
         default:
-            return ("pkg: unknown subcommand '\(sub)'", false)
+            return ("apt: không rõ lệnh con '\(sub)'. Gõ `apt` để xem hướng dẫn.", false)
         }
     }
 

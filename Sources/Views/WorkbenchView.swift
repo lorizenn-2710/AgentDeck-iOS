@@ -10,146 +10,25 @@ struct WorkbenchView: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 285 : 140), spacing: 12)]
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 285 : 148), spacing: 12)]
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // Live Telemetry Strip
-                    let statusLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-                    statusLayout {
-                        statusChip(
-                            title: "Python 3.13",
-                            value: "\(container.pythonRuntime.pipList().count) pip",
-                            tint: appearance.warning
-                        )
-                        statusChip(
-                            title: "Web Server",
-                            value: webServer.isRunning ? ":\(webServer.port)" : "Off",
-                            tint: webServer.isRunning ? appearance.accent : .secondary
-                        )
-                        statusChip(
-                            title: "Audio",
-                            value: audio.isRecording ? "REC" : "\(audio.clips.count) clips",
-                            tint: audio.isRecording ? appearance.danger : appearance.info
-                        )
-                    }
-
-                    // Primary Packages & AI CLIs Card
-                    NavigationLink {
-                        AgentsPluginsView()
-                    } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "shippingbox.fill")
-                                .font(.title2)
-                                .foregroundStyle(.black)
-                                .frame(width: 44, height: 44)
-                                .background(appearance.accent, in: RoundedRectangle(cornerRadius: 12))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Packages, PyPI & AI Agents")
-                                    .font(.headline)
-                                    .foregroundStyle(appearance.text)
-                                Text("\(container.agents.count) AI CLIs · \(container.plugins.count) JS plugins · PyPI pip installer")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(14)
-                        .background(appearance.panel, in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(appearance.border, lineWidth: 0.75))
-                    }
-
-                    Text("STUDIO MODULES")
+                    telemetryStrip
+                    primaryPackageCard
+                    Text("TRUNG TÂM CÔNG CỤ")
                         .font(.caption2.weight(.semibold))
                         .tracking(0.8)
                         .foregroundStyle(.secondary)
-
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        NavigationLink { WebStudioView() } label: {
-                            bentoTile(
-                                title: "Web Studio",
-                                subtitle: "HTML/CSS/JS · DevTools · Safari HTTP",
-                                icon: "globe",
-                                tint: appearance.info,
-                                badge: webServer.isRunning ? "LIVE" : nil
-                            )
-                        }
-
-                        NavigationLink {
-                            BlackoutCameraView().onDisappear { camera.stopSession() }
-                        } label: {
-                            bentoTile(
-                                title: "Blackout Cam",
-                                subtitle: "OLED Screen-Off · Proximity · HEVC",
-                                icon: "video.fill",
-                                tint: appearance.danger,
-                                badge: camera.isRecording ? "REC" : nil
-                            )
-                        }
-
-                        NavigationLink { AudioStudioView() } label: {
-                            bentoTile(
-                                title: "Audio Studio",
-                                subtitle: "Lock-Screen Rec · Offline Speech STT",
-                                icon: "waveform.circle.fill",
-                                tint: appearance.accent,
-                                badge: audio.isRecording ? "REC" : nil
-                            )
-                        }
-
-                        NavigationLink { VisionOCRView() } label: {
-                            bentoTile(
-                                title: "Vision OCR",
-                                subtitle: "Offline Neural Engine Text & Code Scan",
-                                icon: "text.viewfinder",
-                                tint: appearance.warning,
-                                badge: nil
-                            )
-                        }
-
-                        NavigationLink { NetCryptoLabView() } label: {
-                            bentoTile(
-                                title: "Net & Crypto Lab",
-                                subtitle: "REST · WebSocket · LAN · JWT · Regex",
-                                icon: "network",
-                                tint: Color(hex: 0xC8A9FF),
-                                badge: nil
-                            )
-                        }
-
-                        Button {
-                            container.selectedTab = 3
-                        } label: {
-                            bentoTile(
-                                title: "Filza File Lab",
-                                subtitle: "Code · Hex · Plist · SQLite · QuickLook",
-                                icon: "folder.fill",
-                                tint: appearance.warning,
-                                badge: nil
-                            )
-                        }
-
-                        NavigationLink { DiagnosticsCenterView() } label: {
-                            bentoTile(
-                                title: "Self-Test & Crash",
-                                subtitle: "10 Runtime Probes · Telemetry · Fix Report",
-                                icon: "checkmark.shield.fill",
-                                tint: diagnostics.errorCount > 0 ? appearance.danger : appearance.accent,
-                                badge: diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) ERR" : "OK"
-                            )
-                        }
-                    }
+                    moduleGrid
                 }
                 .padding(16)
             }
             .background(appearance.background)
-            .navigationTitle("Workbench")
+            .navigationTitle("Công cụ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -158,8 +37,138 @@ struct WorkbenchView: View {
                     } label: {
                         Image(systemName: "magnifyingglass")
                     }
-                    .accessibilityLabel("Open command palette")
+                    .accessibilityLabel("Mở bảng lệnh nhanh")
                 }
+            }
+        }
+    }
+
+    private var telemetryStrip: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            statusChip(
+                title: "Python 3.13",
+                value: "\(container.pythonRuntime.pipList().count) gói pip",
+                tint: appearance.warning
+            )
+            statusChip(
+                title: "Máy chủ Web",
+                value: webServer.isRunning ? ":\(webServer.port)" : "Đang tắt",
+                tint: webServer.isRunning ? appearance.accent : .secondary
+            )
+            statusChip(
+                title: "Âm thanh",
+                value: audio.isRecording ? "ĐANG THU" : "\(audio.clips.count) bản",
+                tint: audio.isRecording ? appearance.danger : appearance.info
+            )
+        }
+    }
+
+    private var primaryPackageCard: some View {
+        NavigationLink {
+            AgentsPluginsView()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "shippingbox.fill")
+                    .font(.title2)
+                    .foregroundStyle(.black)
+                    .frame(width: 46, height: 46)
+                    .background(appearance.accent, in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Kho Gói, PyPI, Skills & AI")
+                        .font(.headline)
+                        .foregroundStyle(appearance.text)
+                    Text("\(container.agents.count) Trợ lý AI · \(container.plugins.count) JS Plugin · Cài pip/apt")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(appearance.panel, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(appearance.border, lineWidth: 0.75))
+        }
+    }
+
+    private var moduleGrid: some View {
+        LazyVGrid(columns: columns, spacing: 12) {
+            NavigationLink { WebStudioView() } label: {
+                bentoTile(
+                    title: "Trình duyệt & Web",
+                    subtitle: "Tìm kiếm web · Xem HTML/JS · DevTools · HTTP",
+                    icon: "globe",
+                    tint: appearance.info,
+                    badge: webServer.isRunning ? "CHẠY" : nil
+                )
+            }
+
+            NavigationLink {
+                BlackoutCameraView().onDisappear { camera.stopSession() }
+            } label: {
+                bentoTile(
+                    title: "Camera Nền Đen",
+                    subtitle: "Quay ẩn OLED đen · Tiệm cận · Phím âm lượng",
+                    icon: "video.fill",
+                    tint: appearance.danger,
+                    badge: camera.isRecording ? "QUAY" : nil
+                )
+            }
+
+            NavigationLink { AudioStudioView() } label: {
+                bentoTile(
+                    title: "Phòng thu Âm",
+                    subtitle: "Ghi âm nền · Chuyển giọng nói thành chữ",
+                    icon: "waveform.circle.fill",
+                    tint: appearance.accent,
+                    badge: audio.isRecording ? "THU" : nil
+                )
+            }
+
+            NavigationLink { VisionOCRView() } label: {
+                bentoTile(
+                    title: "Quét chữ OCR",
+                    subtitle: "Trích xuất chữ Việt/Anh & Code ngoại tuyến",
+                    icon: "text.viewfinder",
+                    tint: appearance.warning,
+                    badge: nil
+                )
+            }
+
+            NavigationLink { NetCryptoLabView() } label: {
+                bentoTile(
+                    title: "Mạng & Mã hóa",
+                    subtitle: "REST API · WebSocket · Quét LAN · JWT · Regex",
+                    icon: "network",
+                    tint: Color(hex: 0xC8A9FF),
+                    badge: nil
+                )
+            }
+
+            Button {
+                container.selectedTab = 3
+            } label: {
+                bentoTile(
+                    title: "Tệp tin Filza",
+                    subtitle: "Soạn Code · Hex · Plist · SQLite · Xem nhanh",
+                    icon: "folder.fill",
+                    tint: appearance.warning,
+                    badge: nil
+                )
+            }
+
+            NavigationLink { DiagnosticsCenterView() } label: {
+                bentoTile(
+                    title: "Tự kiểm & Lỗi",
+                    subtitle: "10 bài test hệ thống · Xuất báo cáo sửa lỗi",
+                    icon: "checkmark.shield.fill",
+                    tint: diagnostics.errorCount > 0 ? appearance.danger : appearance.accent,
+                    badge: diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) LỖI" : "ỔN"
+                )
             }
         }
     }

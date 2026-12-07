@@ -13,15 +13,15 @@ struct RootTabView: View {
         ZStack {
             TabView(selection: $container.selectedTab) {
                 TerminalView()
-                    .tabItem { Label("Terminal", systemImage: "terminal") }.tag(0)
+                    .tabItem { Label("Terminal", systemImage: "terminal.fill") }.tag(0)
                 AgentConsoleView()
-                    .tabItem { Label("Agent", systemImage: "sparkles") }.tag(1)
+                    .tabItem { Label("Trợ lý AI", systemImage: "sparkles") }.tag(1)
                 WorkbenchView()
-                    .tabItem { Label("Workbench", systemImage: "square.grid.2x2") }.tag(2)
+                    .tabItem { Label("Công cụ", systemImage: "square.grid.2x2.fill") }.tag(2)
                 WorkspaceVaultView()
-                    .tabItem { Label("Files", systemImage: "folder") }.tag(3)
+                    .tabItem { Label("Tệp tin", systemImage: "folder.fill") }.tag(3)
                 SystemSettingsView()
-                    .tabItem { Label("System", systemImage: "gearshape") }.tag(4)
+                    .tabItem { Label("Hệ thống", systemImage: "gearshape.fill") }.tag(4)
             }
             .tint(appearance.accent)
             .disabled(biometrics.isLocked || camera.isBlackoutActive)
@@ -71,8 +71,8 @@ struct RootTabView: View {
                 .navigationTitle(request.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Deny") { approval.resolve(false) } }
-                    ToolbarItem(placement: .confirmationAction) { Button("Allow Once") { approval.resolve(true) } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Từ chối") { approval.resolve(false) } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Cho phép lần này") { approval.resolve(true) } }
                 }
             }
         }
@@ -83,7 +83,7 @@ struct RootTabView: View {
             Image(systemName: "lock.shield.fill")
                 .font(.system(size: 52))
                 .foregroundStyle(appearance.accent)
-            Text("AgentDeck Vault Locked")
+            Text("Khóa bảo mật AgentDeck")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(appearance.text)
             if let err = biometrics.lastError {
@@ -96,7 +96,7 @@ struct RootTabView: View {
             Button {
                 Task { await biometrics.authenticate() }
             } label: {
-                Label("Unlock with Face ID / Passcode", systemImage: "faceid")
+                Label("Mở khóa bằng Face ID / Mật mã", systemImage: "faceid")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 22)

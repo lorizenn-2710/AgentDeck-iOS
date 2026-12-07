@@ -7,11 +7,13 @@ struct AgentConsoleView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var skills: SkillPackService
     @EnvironmentObject private var diagnostics: DiagnosticsStore
+    @EnvironmentObject private var authSession: AuthSessionService
     @AppStorage("approvalPolicy") private var approvalPolicy: ApprovalPolicy = .askOnDestructive
     @FocusState private var composerFocused: Bool
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFiles = false
     @State private var clearConfirmation = false
+    @State private var showProviderSetup = false
     @State private var runSession: UUID?
     @State private var status = ""
     @State private var stream = ""
@@ -21,6 +23,19 @@ struct AgentConsoleView: View {
     private let appearance = DeckAppearance()
 
     private var agentAccent: Color { Color(hex: activeAgent.resolvedStyle.accentHex) }
+    private var needsProviderAuth: Bool {
+        let p = activeProvider
+        guard p.kind != .appleFoundation else { return false }
+        if p.id == "ollama_lan" { return false }
+        switch p.resolvedAuthMode {
+        case .remoteBridge:
+            return (UserDefaults.standard.string(forKey: RemoteHostBridge.endpointPreference) ?? "").isEmpty
+        case .oauthPKCE:
+            return !authSession.hasOAuthToken(for: p) && KeychainStore.shared.load(p.apiKeyKeychainID).isEmpty
+        case .apiKey:
+            return KeychainStore.shared.load(p.apiKeyKeychainID).isEmpty
+        }
+    }
 
     private var prompt: String {
         get { container.agentDraft }
@@ -52,7 +67,7 @@ struct AgentConsoleView: View {
             }
             .background(appearance.background)
             .foregroundStyle(appearance.text)
-            .navigationTitle("Agent")
+            .navigationTitle("Trợ lý AI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .onAppear(perform: refreshCheckpoint)
@@ -68,14 +83,25 @@ struct AgentConsoleView: View {
                     try addImage(Data(contentsOf: url))
                 } catch { problem = error.localizedDescription }
             }
-            .confirmationDialog("Clear this session?", isPresented: $clearConfirmation, titleVisibility: .visible) {
-                Button("Clear Session", role: .destructive) {
+            .confirmationDialog("Xóa nội dung phiên chat này?", isPresented: $clearConfirmation, titleVisibility: .visible) {
+                Button("Xóa phiên chat", role: .destructive) {
                     if let session { container.clearSession(session.id); refreshCheckpoint() }
                 }
             }
-            .alert("Attachment", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-                Button("OK") { problem = nil }
+            .alert("Tệp đính kèm", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("Đóng") { problem = nil }
             } message: { Text(problem ?? "") }
+            .sheet(isPresented: $showProviderSetup) {
+                ProviderEditSheet(
+                    provider: activeProvider,
+                    initialAPIKey: KeychainStore.shared.load(activeProvider.apiKeyKeychainID)
+                ) { updated, newKey in
+                    if updated.kind != .appleFoundation,
+                       !KeychainStore.shared.save(newKey, for: updated.apiKeyKeychainID) { return false }
+                    container.updateProvider(updated)
+                    return true
+                }
+            }
         }
     }
 
@@ -118,7 +144,7 @@ struct AgentConsoleView: View {
                         Button(policy.rawValue) { approvalPolicy = policy }
                     }
                 } label: {
-                    Text(approvalPolicy == .fullAutonomous ? "FULL AUTO" : approvalPolicy == .auto ? "AUTO" : "GUARDED")
+                    Text(approvalPolicy == .fullAutonomous ? "TOÀN QUYỀN" : approvalPolicy == .auto ? "TỰ ĐỘNG" : "HỎI DUYỆT")
                         .font(.caption2.monospaced().bold())
                         .foregroundStyle(approvalPolicy == .fullAutonomous ? appearance.danger : agentAccent)
                         .padding(.horizontal, 8)
@@ -126,13 +152,13 @@ struct AgentConsoleView: View {
                         .background(appearance.panel, in: Capsule())
                 }
 
-                Toggle("Loop", isOn: $continuousLoop)
+                Toggle("Lặp", isOn: $continuousLoop)
                     .toggleStyle(.button)
                     .font(.caption2.monospaced().weight(.semibold))
                     .tint(agentAccent)
 
                 NavigationLink { DiagnosticsCenterView() } label: {
-                    Text(diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) ERR" : "\(activeAgent.resolvedSkillIDs.count) skills")
+                    Text(diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) LỖI" : "\(activeAgent.resolvedSkillIDs.count) skill")
                         .font(.caption2.monospaced())
                         .foregroundStyle(diagnostics.errorCount > 0 ? appearance.danger : .secondary)
                         .padding(.horizontal, 8)
@@ -149,15 +175,15 @@ struct AgentConsoleView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Menu("Sessions", systemImage: "clock.arrow.circlepath") {
-                Button("New Session", systemImage: "plus") { _ = container.createSession() }
+            Menu("Phiên chat", systemImage: "clock.arrow.circlepath") {
+                Button("Phiên chat mới", systemImage: "plus") { _ = container.createSession() }
                     .keyboardShortcut("n", modifiers: .command)
                 Divider()
                 ForEach(container.sessions) { item in
                     Button(item.title) { container.selectSession(item) }
                 }
                 Divider()
-                Button("Clear Session", systemImage: "trash", role: .destructive) { clearConfirmation = true }
+                Button("Xóa phiên hiện tại", systemImage: "trash", role: .destructive) { clearConfirmation = true }
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(running)
             }
@@ -167,16 +193,16 @@ struct AgentConsoleView: View {
                 Button {
                     container.agentTask?.cancel()
                 } label: {
-                    Label("Stop", systemImage: "stop.fill")
+                    Label("Dừng", systemImage: "stop.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(appearance.danger)
                 }
-                .accessibilityLabel("Stop agent")
+                .accessibilityLabel("Dừng trợ lý")
             } else {
-                Button("New", systemImage: "square.and.pencil") {
+                Button("Mới", systemImage: "square.and.pencil") {
                     _ = container.createSession()
                 }
-                .accessibilityLabel("New session")
+                .accessibilityLabel("Tạo phiên mới")
             }
         }
     }
@@ -185,6 +211,9 @@ struct AgentConsoleView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: appearance.spacing) {
+                    if needsProviderAuth {
+                        authSetupBanner
+                    }
                     if session?.messages.isEmpty != false {
                         heroEmptyState
                     }
@@ -194,10 +223,10 @@ struct AgentConsoleView: View {
                     if running && runSession == session?.id {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 8) {
-                                ProgressView().controlSize(.small).tint(appearance.accent)
-                                Text(status.isEmpty ? "Thinking..." : status)
+                                ProgressView().controlSize(.small).tint(agentAccent)
+                                Text(status.isEmpty ? "Đang suy luận..." : status)
                                     .font(.caption.monospaced().weight(.medium))
-                                    .foregroundStyle(appearance.accent)
+                                    .foregroundStyle(agentAccent)
                             }
                             if !stream.isEmpty {
                                 Text(verbatim: stream)
@@ -209,7 +238,7 @@ struct AgentConsoleView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(appearance.spacing)
                         .background(appearance.panel, in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(appearance.accent.opacity(0.3), lineWidth: 0.75))
+                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(agentAccent.opacity(0.35), lineWidth: 0.75))
                     }
                     Color.clear.frame(height: 1).id("agent-end")
                 }
@@ -219,6 +248,37 @@ struct AgentConsoleView: View {
             .onChange(of: session?.messages.count) { _, _ in proxy.scrollTo("agent-end", anchor: .bottom) }
             .onChange(of: stream) { _, _ in proxy.scrollTo("agent-end", anchor: .bottom) }
         }
+    }
+
+    private var authSetupBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "key.fill").foregroundStyle(appearance.warning)
+                Text("Chưa kết nối \(activeProvider.name)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(appearance.text)
+            }
+            Text("Hãy nhập API Key, đăng nhập OAuth 2.0, bật PC Bridge hoặc chạy mô hình Apple trên máy để \(activeAgent.name) hoạt động.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("Cấu hình ngay") { showProviderSetup = true }
+                    .buttonStyle(.borderedProminent)
+                    .tint(agentAccent)
+                    .font(.caption.weight(.semibold))
+                Button("Dùng Apple On-Device") {
+                    var updated = activeAgent
+                    updated.providerID = "apple_on_device"
+                    container.upsertAgent(updated)
+                }
+                .buttonStyle(.bordered)
+                .font(.caption.weight(.semibold))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(appearance.panel, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(appearance.warning.opacity(0.45), lineWidth: 0.75))
     }
 
     private var heroEmptyState: some View {
@@ -236,7 +296,7 @@ struct AgentConsoleView: View {
                 ForEach(["codex", "agy"], id: \.self) { id in
                     if let target = container.agent(withID: id) {
                         let selected = activeAgent.id == id
-                        let tint = id == "agy" ? appearance.info : appearance.accent
+                        let tint = Color(hex: target.resolvedStyle.accentHex)
                         Button {
                             switchAgent(target)
                         } label: {
@@ -254,16 +314,16 @@ struct AgentConsoleView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("QUICK TASKS")
+                Text("TÁC VỤ NHANH")
                     .font(.caption2.weight(.semibold))
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
 
                 ForEach([
-                    "Run run_self_test, check read_diagnostics, and create a Fix Report with export_fix_report.",
-                    "Write a Python 3 script stats.py to inspect workspace files, run it with run_python, and summarize output.",
-                    "Search online docs with web_search, open the top URL in browser_control, and summarize findings.",
-                    "Install pyyaml via pip_install and verify import yaml works in Python 3."
+                    "Chạy run_self_test kiểm tra 10 phân hệ, đọc read_diagnostics và xuất báo cáo export_fix_report.",
+                    "Viết script Python 3 thống kê các tệp trong Workspace, chạy kiểm thử và tóm tắt kết quả.",
+                    "Tìm kiếm tài liệu trên web bằng web_search, mở trang đầu trong browser_control và tóm tắt.",
+                    "Cài gói cowsay qua pip_install và kiểm tra chạy thử lệnh."
                 ], id: \.self) { sample in
                     Button {
                         prompt = sample
@@ -297,13 +357,13 @@ struct AgentConsoleView: View {
                     Button {
                         send(resume: true)
                     } label: {
-                        Label("Resume Interrupted Turn", systemImage: "play.fill")
+                        Label("Tiếp tục lượt bị gián đoạn", systemImage: "play.fill")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(appearance.accent)
                     Spacer()
-                    Button("Discard", role: .destructive) { discardCheckpoint() }
+                    Button("Bỏ qua", role: .destructive) { discardCheckpoint() }
                         .font(.caption.weight(.medium))
                 }
             }
@@ -360,7 +420,7 @@ struct AgentConsoleView: View {
                 }
                 .accessibilityLabel("Add attachment")
 
-                TextField("Ask \(activeAgent.name) or paste text/image...", text: $container.agentDraft, axis: .vertical)
+                TextField("Nhắn cho \(activeAgent.name) hoặc dán chữ/ảnh...", text: $container.agentDraft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($composerFocused)
                     .padding(.vertical, 6)
@@ -505,7 +565,7 @@ struct MessageBubbleView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(isUser ? "You" : "Agent", systemImage: isUser ? "person.crop.circle.fill" : "sparkles")
+                Label(isUser ? "Bạn" : "Trợ lý AI", systemImage: isUser ? "person.crop.circle.fill" : "sparkles")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(isUser ? appearance.accent : appearance.info)
                 Spacer()
@@ -544,7 +604,7 @@ struct MessageBubbleView: View {
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 8) {
                         DiffText(text: call.diff ?? call.output)
-                        Button("Copy Output", systemImage: "doc.on.doc") {
+                        Button("Chép kết quả", systemImage: "doc.on.doc") {
                             UIPasteboard.general.string = call.diff ?? call.output
                         }
                         .font(.caption)

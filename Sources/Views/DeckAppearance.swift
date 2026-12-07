@@ -10,7 +10,7 @@ enum DeckTheme: String, CaseIterable, Identifiable {
     var id: Self { self }
     var colors: (background: Color, panel: Color, text: Color, accent: Color) {
         switch self {
-        case .obsidian: return (.black, Color(hex: 0x14191E), Color(hex: 0xE6EDF3), Color(hex: 0x70E6C1))
+        case .obsidian: return (Color(hex: 0x07090E), Color(hex: 0x10151E), Color(hex: 0xEEF2F7), Color(hex: 0x34D399))
         case .tokyo: return (Color(hex: 0x1A1B26), Color(hex: 0x24283B), Color(hex: 0xC0CAF5), Color(hex: 0x7AA2F7))
         case .mocha: return (Color(hex: 0x1E1E2E), Color(hex: 0x313244), Color(hex: 0xCDD6F4), Color(hex: 0xCBA6F7))
         case .dracula: return (Color(hex: 0x22212C), Color(hex: 0x454158), Color(hex: 0xF8F8F2), Color(hex: 0xFF80BF))
@@ -37,8 +37,10 @@ struct DeckAppearance: DynamicProperty {
 
     var background: Color { theme.colors.background }
     var panel: Color { theme.colors.panel }
-    var elevated: Color { theme.colors.panel.opacity(0.92) }
-    var border: Color { Color.white.opacity(0.09) }
+    var elevated: Color { theme.colors.panel.opacity(0.95) }
+    var surfaceRaised: Color { Color(hex: 0x1A2230) }
+    var border: Color { Color.white.opacity(0.08) }
+    var borderSubtle: Color { Color.white.opacity(0.08) }
     var danger: Color { Color(hex: 0xFB7185) }
     var warning: Color { Color(hex: 0xFBBF24) }
     var info: Color { Color(hex: 0x38BDF8) }

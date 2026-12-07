@@ -46,9 +46,9 @@ struct WorkspaceVaultView: View {
             mainContent
                 .scrollContentBackground(.hidden)
                 .background(appearance.background)
-                .navigationTitle("Files")
+                .navigationTitle("Tệp tin")
                 .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $searchText, prompt: "Filter files")
+                .searchable(text: $searchText, prompt: "Tìm tệp...")
                 .toolbar { vaultToolbar }
                 .onAppear {
                     refreshFiles()
@@ -67,13 +67,13 @@ struct WorkspaceVaultView: View {
                 .navigationDestination(isPresented: $container.showCamera) {
                     BlackoutCameraView().onDisappear { camera.stopSession() }
                 }
-                .alert("Workspace", isPresented: errorPresented) {
-                    Button("OK") { errorMessage = nil }
+                .alert("Tệp tin", isPresented: errorPresented) {
+                    Button("Đóng") { errorMessage = nil }
                 } message: { Text(errorMessage ?? "") }
-                .confirmationDialog("Delete this file?", isPresented: Binding(
+                .confirmationDialog("Xóa tệp này?", isPresented: Binding(
                     get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
                 ), presenting: pendingDelete) { item in
-                    Button("Delete", role: .destructive) {
+                    Button("Xóa", role: .destructive) {
                         do { try container.workspace.deleteFile(item.relativePath); refreshFiles() }
                         catch { errorMessage = error.localizedDescription }
                         pendingDelete = nil
@@ -105,10 +105,10 @@ struct WorkspaceVaultView: View {
                 .background(appearance.accent.opacity(0.12))
             }
 
-            Picker("Section", selection: $segment) {
-                Text("Files").tag(0)
-                Text("Videos (\(camera.recordings.count))").tag(1)
-                Text("Audit Log").tag(2)
+            Picker("Mục", selection: $segment) {
+                Text("Tệp tin").tag(0)
+                Text("Video (\(camera.recordings.count))").tag(1)
+                Text("Nhật ký").tag(2)
             }
             .pickerStyle(.segmented)
             .padding(12)
@@ -150,28 +150,28 @@ struct WorkspaceVaultView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { showEditor = false }
+                        Button("Đóng") { showEditor = false }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { saveEditor() }.disabled(original == editorContent)
+                        Button("Lưu") { saveEditor() }.disabled(original == editorContent)
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
-                        Button("Find", systemImage: "magnifyingglass") { findRequest += 1 }
+                        Button("Tìm", systemImage: "magnifyingglass") { findRequest += 1 }
                             .keyboardShortcut("f", modifiers: .command)
                         Spacer()
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = editorContent }
-                        Button("Paste", systemImage: "doc.on.clipboard") { editorContent += UIPasteboard.general.string ?? "" }
-                        ShareLink(item: editorContent) { Label("Share", systemImage: "square.and.arrow.up") }
+                        Button("Chép", systemImage: "doc.on.doc") { UIPasteboard.general.string = editorContent }
+                        Button("Dán", systemImage: "doc.on.clipboard") { editorContent += UIPasteboard.general.string ?? "" }
+                        ShareLink(item: editorContent) { Label("Chia sẻ", systemImage: "square.and.arrow.up") }
                         if ["py", "js"].contains(language) {
-                            Button("Run", systemImage: "play") {
+                            Button("Chạy", systemImage: "play") {
                                 container.runSnippet(editorContent, language: language, path: selectedFilePath)
                                 showEditor = false
                             }.disabled(container.terminalTask != nil)
                         }
                     }
                 }
-                .alert("Workspace File", isPresented: errorPresented) {
-                    Button("OK") { errorMessage = nil }
+                .alert("Tệp tin", isPresented: errorPresented) {
+                    Button("Đóng") { errorMessage = nil }
                 } message: { Text(errorMessage ?? "") }
         }
     }
@@ -183,7 +183,7 @@ struct WorkspaceVaultView: View {
                 .navigationTitle(target.url.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { quickLookTarget = nil } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Xong") { quickLookTarget = nil } }
                 }
         }
     }
@@ -191,20 +191,20 @@ struct WorkspaceVaultView: View {
     private var newFileSheetContent: some View {
         NavigationStack {
             Form {
-                TextField("Relative path (e.g. notes/test.md or hello.py)", text: $newFileName)
+                TextField("Đường dẫn (vd: notes/test.md hoặc hello.py)", text: $newFileName)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
             }
-            .navigationTitle("New Workspace File")
-            .alert("New File", isPresented: errorPresented) {
-                Button("OK") { errorMessage = nil }
+            .navigationTitle("Tạo tệp mới")
+            .alert("Tệp mới", isPresented: errorPresented) {
+                Button("Đóng") { errorMessage = nil }
             } message: { Text(errorMessage ?? "") }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showNewFileSheet = false }
+                    Button("Hủy") { showNewFileSheet = false }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
+                    Button("Tạo") {
                         let clean = newFileName.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !clean.isEmpty else { return }
                         do {
@@ -248,28 +248,28 @@ struct WorkspaceVaultView: View {
         switch segment {
         case 0: fileMenu
         case 1:
-            Button("Refresh", systemImage: "arrow.clockwise") { camera.refreshRecordings() }
+            Button("Làm mới", systemImage: "arrow.clockwise") { camera.refreshRecordings() }
         default:
-            Button("Clear", role: .destructive) { audit.clear() }
+            Button("Xóa", role: .destructive) { audit.clear() }
         }
     }
 
     private var fileMenu: some View {
         let serverActive = webServer.isRunning || webServer.isStarting
         return Menu {
-            Button("New File", systemImage: "doc.badge.plus") { showNewFileSheet = true }
-            Button("Import from iOS Files", systemImage: "square.and.arrow.down") { showImportFile = true }
+            Button("Tạo tệp mới", systemImage: "doc.badge.plus") { showNewFileSheet = true }
+            Button("Nhập từ Tệp iOS", systemImage: "square.and.arrow.down") { showImportFile = true }
             Divider()
             Button {
                 if serverActive { webServer.stop() }
                 else if !webServer.start() { errorMessage = webServer.statusMessage }
             } label: {
-                Label(serverActive ? "Stop Local HTTP Server" : "Start Local HTTP Server (:8080)",
+                Label(serverActive ? "Tắt máy chủ HTTP" : "Bật máy chủ HTTP (:8080)",
                       systemImage: serverActive ? "wifi.slash" : "wifi")
             }
-            Button("Refresh", systemImage: "arrow.clockwise") { refreshFiles() }
+            Button("Làm mới", systemImage: "arrow.clockwise") { refreshFiles() }
         } label: {
-            Label("File actions", systemImage: "plus.circle.fill")
+            Label("Thao tác tệp", systemImage: "plus.circle.fill")
                 .labelStyle(.iconOnly)
                 .foregroundStyle(appearance.accent)
         }
@@ -278,7 +278,7 @@ struct WorkspaceVaultView: View {
     private var filesList: some View {
         List {
             if filteredFiles.isEmpty {
-                Text("No files match. Tap + to create or import files from iOS Files.")
+                Text("Không có tệp phù hợp. Chạm + để tạo hoặc nhập tệp từ iOS.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .listRowBackground(appearance.panel)
@@ -296,7 +296,7 @@ struct WorkspaceVaultView: View {
                                 Text(item.relativePath)
                                     .font(.system(size: 13, design: .monospaced))
                                     .foregroundStyle(appearance.text)
-                                Text("\(item.sizeBytes) bytes")
+                                Text("\(item.sizeBytes) byte")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -306,18 +306,18 @@ struct WorkspaceVaultView: View {
                     .listRowBackground(appearance.panel)
                     .contextMenu {
                         if !item.isDirectory, let url = try? container.workspace.resolveWorkspacePath(item.relativePath) {
-                            Button("Edit as Text / Code", systemImage: "pencil") { openEditor(item.relativePath) }
-                            Button("Hex & Mach-O Inspector", systemImage: "memorychip") { hexTarget = InspectorFileTarget(url: url) }
-                            Button("Plist Editor", systemImage: "list.bullet.rectangle") { plistTarget = InspectorFileTarget(url: url) }
-                            Button("SQLite Browser", systemImage: "cylinder.split.1x2") { sqliteTarget = InspectorFileTarget(url: url) }
-                            Button("QuickLook Preview", systemImage: "eye") { quickLookTarget = InspectorFileTarget(url: url) }
-                            ShareLink(item: url) { Label("Share / Export", systemImage: "square.and.arrow.up") }
+                            Button("Mở trình soạn thảo Code/Chữ", systemImage: "pencil") { openEditor(item.relativePath) }
+                            Button("Soi Hex & Mach-O", systemImage: "memorychip") { hexTarget = InspectorFileTarget(url: url) }
+                            Button("Sửa Plist", systemImage: "list.bullet.rectangle") { plistTarget = InspectorFileTarget(url: url) }
+                            Button("Duyệt SQLite", systemImage: "cylinder.split.1x2") { sqliteTarget = InspectorFileTarget(url: url) }
+                            Button("Xem nhanh (QuickLook)", systemImage: "eye") { quickLookTarget = InspectorFileTarget(url: url) }
+                            ShareLink(item: url) { Label("Chia sẻ / Xuất tệp", systemImage: "square.and.arrow.up") }
                         }
                         Divider()
-                        Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = item }
+                        Button("Xóa", systemImage: "trash", role: .destructive) { pendingDelete = item }
                     }
                     .swipeActions {
-                        Button("Delete", role: .destructive) { pendingDelete = item }
+                        Button("Xóa", role: .destructive) { pendingDelete = item }
                     }
                 }
             }
@@ -327,7 +327,7 @@ struct WorkspaceVaultView: View {
     private var recordingsList: some View {
         List {
             if camera.recordings.isEmpty {
-                Text("No videos yet. Open Camera or run `cam rec --blackout` in Terminal.")
+                Text("Chưa có video nào. Mở Camera hoặc chạy `cam rec --blackout` trong Terminal.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .listRowBackground(appearance.panel)

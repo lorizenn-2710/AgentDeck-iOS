@@ -17,7 +17,7 @@ struct VisionOCRView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label("Pick Photo", systemImage: "photo.on.rectangle")
+                        Label("Chọn Ảnh", systemImage: "photo.on.rectangle")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
@@ -30,10 +30,10 @@ struct VisionOCRView: View {
                             photoItem = nil
                             scanImage(clip)
                         } else {
-                            errorMessage = "Clipboard does not contain an image."
+                            errorMessage = "Clipboard hiện chưa có ảnh."
                         }
                     } label: {
-                        Label("Paste Image", systemImage: "doc.on.clipboard")
+                        Label("Dán Ảnh", systemImage: "doc.on.clipboard")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.black)
                             .frame(maxWidth: .infinity)
@@ -87,9 +87,9 @@ struct VisionOCRView: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(appearance.border, lineWidth: 0.75))
                 } else if !isScanning && sourceImage == nil {
                     ContentUnavailableView(
-                        "Offline OCR",
+                        "Quét chữ OCR ngoại tuyến",
                         systemImage: "text.viewfinder",
-                        description: Text("Pick or paste an image to extract Vietnamese and English text.")
+                        description: Text("Chọn hoặc dán ảnh để trích xuất văn bản Tiếng Việt, Tiếng Anh và code ngay trên iPhone.")
                     )
                     .padding(.top, 24)
                 }
@@ -97,7 +97,7 @@ struct VisionOCRView: View {
             .padding(14)
         }
         .background(appearance.background)
-        .navigationTitle("Vision OCR")
+        .navigationTitle("Quét chữ OCR")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: photoItem) {
             guard let photoItem else { return }

@@ -19,11 +19,11 @@ struct AgentsPluginsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("View", selection: $segment) {
-                Text("Catalog").tag(0)
+            Picker("Mục", selection: $segment) {
+                Text("Kho gói").tag(0)
                 Text("PyPI").tag(1)
-                Text("Agents").tag(2)
-                Text("Skills").tag(3)
+                Text("Trợ lý AI").tag(2)
+                Text("Kỹ năng").tag(3)
                 Text("JS").tag(4)
             }
             .pickerStyle(.segmented)
@@ -39,7 +39,7 @@ struct AgentsPluginsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(appearance.background)
-        .navigationTitle("Packages & AI CLIs")
+        .navigationTitle("Gói công cụ & Kỹ năng AI")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             refreshPip()

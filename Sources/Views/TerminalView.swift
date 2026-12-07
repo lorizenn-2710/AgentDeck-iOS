@@ -20,50 +20,58 @@ struct TerminalView: View {
                 if shell.replMode != .shell {
                     replBanner
                 }
-                transcript
+                terminalSurface
                 if !candidates.isEmpty {
                     completionStrip
                 }
                 Divider().overlay(appearance.border)
-                extraKeys
-                composer
+                accessoryBar
             }
             .background(appearance.background)
             .foregroundStyle(appearance.text)
-            .navigationTitle("Terminal")
+            .navigationTitle(shell.currentDir.isEmpty ? "Terminal (~)" : "Terminal (~/\(shell.currentDir))")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if container.terminalTask != nil {
-                        Button {
-                            container.terminalTask?.cancel()
-                        } label: {
-                            Label("Stop", systemImage: "stop.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(appearance.danger)
-                        }
-                        .accessibilityLabel("Stop running command")
-                    }
-                    Menu("Terminal actions", systemImage: "ellipsis.circle") {
-                        Button("Copy Command", systemImage: "terminal") { UIPasteboard.general.string = latestCommand }
-                        Button("Copy Output", systemImage: "doc.on.doc") { UIPasteboard.general.string = latestOutput }
-                            .keyboardShortcut("c", modifiers: [.command, .shift])
-                        Button("Copy All", systemImage: "doc.on.doc.fill") { UIPasteboard.general.string = shell.lines.map(\.text).joined(separator: "\n") }
-                        Divider()
-                        Button("Paste Text", systemImage: "doc.on.clipboard") { pasteText() }
-                        Button("Paste Image for AI", systemImage: "photo.on.rectangle.angled") { pasteImage() }
-                        Button("Smart Paste", systemImage: "clipboard") { pasteClipboard() }
-                        Divider()
-                        Button("Command Reference", systemImage: "book") { submit("help") }
-                        Button("System Info", systemImage: "info.circle") { submit("sysinfo") }
-                        Button("Clear Output", systemImage: "trash", role: .destructive) { shell.clearOutput() }
-                            .keyboardShortcut("k", modifiers: .command)
-                    }
+            .toolbar { terminalToolbar }
+            .onAppear { focused = true }
+            .alert("Terminal", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("Đóng") { message = nil }
+            } message: { Text(message ?? "") }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var terminalToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if container.terminalTask != nil {
+                Button {
+                    container.terminalTask?.cancel()
+                } label: {
+                    Label("Dừng", systemImage: "stop.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(appearance.danger)
                 }
             }
-            .alert("Terminal", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("OK") { message = nil }
-            } message: { Text(message ?? "") }
+            Menu {
+                Button("Sao chép lệnh cuối", systemImage: "terminal") { UIPasteboard.general.string = latestCommand }
+                Button("Sao chép kết quả cuối", systemImage: "doc.on.doc") { UIPasteboard.general.string = latestOutput }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("Sao chép toàn bộ màn hình", systemImage: "doc.on.doc.fill") {
+                    UIPasteboard.general.string = shell.lines.map(\.text).joined(separator: "\n")
+                }
+                Divider()
+                Button("Dán chữ vào dòng lệnh", systemImage: "doc.on.clipboard") { pasteText(); focused = true }
+                Button("Đính kèm ảnh cho AI", systemImage: "photo.on.rectangle.angled") { pasteImage() }
+                Divider()
+                Button("Chạy hello.py mẫu", systemImage: "play.fill") { submit("python3 hello.py") }
+                Button("Hướng dẫn lệnh (help)", systemImage: "book") { submit("help") }
+                Button("Thông tin thiết bị (sysinfo)", systemImage: "info.circle") { submit("sysinfo") }
+                Divider()
+                Button("Xóa màn hình", systemImage: "trash", role: .destructive) { shell.clearOutput() }
+                    .keyboardShortcut("k", modifiers: .command)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .foregroundStyle(appearance.accent)
+            }
         }
     }
 
@@ -74,70 +82,128 @@ struct TerminalView: View {
             Image(systemName: isAgy ? "sparkles" : "chevron.left.forwardslash.chevron.right")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(tint)
-            Text(isAgy ? "AGY (Gemini) Interactive" : "Codex (ChatGPT) Interactive")
+            Text(isAgy ? "Chế độ AGY (Gemini)" : "Chế độ Codex (ChatGPT)")
                 .font(.caption.monospaced().weight(.semibold))
                 .foregroundStyle(appearance.text)
             Spacer()
             Button("/reset") { submit("/reset") }
                 .font(.caption2.monospaced().weight(.semibold))
-                .foregroundStyle(appearance.text)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.vertical, 3)
                 .background(appearance.panel, in: Capsule())
             Button("/exit") { submit("/exit") }
                 .font(.caption2.monospaced().weight(.semibold))
                 .foregroundStyle(appearance.danger)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.vertical, 3)
                 .background(appearance.danger.opacity(0.15), in: Capsule())
         }
-        .padding(.horizontal, appearance.spacing)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         .background(tint.opacity(0.12))
         .overlay(alignment: .bottom) { Divider().overlay(tint.opacity(0.35)) }
     }
 
-    private var transcript: some View {
+    private var terminalSurface: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: max(3, appearance.lineSpacing)) {
+                LazyVStack(alignment: .leading, spacing: max(2, appearance.lineSpacing)) {
                     ForEach(shell.lines) { line in
-                        let base = line.isError ? appearance.danger : line.isCommand ? appearance.accent : appearance.text
-                        Text(CodePresentation.ansi(line.text, base: base))
-                            .textSelection(.enabled)
-                            .contextMenu {
-                                Button(line.isCommand ? "Copy Command" : "Copy Output", systemImage: "doc.on.doc") {
-                                    UIPasteboard.general.string = line.text
-                                }
+                        if line.isCommand {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("❯")
+                                    .foregroundStyle(appearance.accent)
+                                Text(line.text)
+                                    .foregroundStyle(appearance.text.opacity(0.95))
+                                    .textSelection(.enabled)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            let base = line.isError ? appearance.danger : appearance.text.opacity(0.88)
+                            Text(CodePresentation.ansi(line.text, base: base))
+                                .textSelection(.enabled)
+                                .contextMenu {
+                                    Button("Sao chép", systemImage: "doc.on.doc") {
+                                        UIPasteboard.general.string = line.text
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
+
                     if !shell.streamingText.isEmpty {
                         Text(verbatim: shell.streamingText)
                             .foregroundStyle(appearance.text)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+
                     if shell.isBusy {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small).tint(appearance.accent)
-                            Text("Running...")
-                                .font(.caption.monospaced())
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini).tint(appearance.accent)
+                            Text("Đang thực thi... (nhấn ^C để ngắt)")
+                                .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                         }
-                        .padding(.top, 2)
-                        .accessibilityLabel("Running command")
+                        .padding(.vertical, 2)
+                    } else {
+                        inlinePromptRow
                     }
+
                     Color.clear.frame(height: 1).id("terminal-end")
                 }
                 .font(appearance.mono)
                 .lineSpacing(appearance.lineSpacing)
-                .padding(appearance.spacing)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 260, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: shell.lines.last?.id) { _, _ in proxy.scrollTo("terminal-end", anchor: .bottom) }
-            .onChange(of: shell.streamingText) { _, _ in proxy.scrollTo("terminal-end", anchor: .bottom) }
+            .onChange(of: shell.lines.count) { _, _ in
+                proxy.scrollTo("terminal-end", anchor: .bottom)
+            }
+            .onChange(of: shell.streamingText) { _, _ in
+                proxy.scrollTo("terminal-end", anchor: .bottom)
+            }
+            .onChange(of: shell.isBusy) { _, _ in
+                proxy.scrollTo("terminal-end", anchor: .bottom)
+            }
         }
+    }
+
+    private var inlinePromptRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !shell.attachments.isEmpty {
+                Button {
+                    shell.attachments.removeAll()
+                } label: {
+                    Label("\(shell.attachments.count) ảnh đính kèm cho AI · Chạm để bỏ", systemImage: "photo.fill")
+                        .font(.caption2)
+                        .foregroundStyle(appearance.info)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(shell.promptPrefix)
+                    .foregroundStyle(shell.replMode == .agy ? appearance.info : appearance.accent)
+                    .fontWeight(.semibold)
+                    .fixedSize()
+                TextField("nhập lệnh...", text: $input)
+                    .font(appearance.mono)
+                    .foregroundStyle(appearance.text)
+                    .tint(appearance.accent)
+                    .focused($focused)
+                    .submitLabel(.return)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { submit(input) }
+                    .onKeyPress(.tab) { complete(); return .handled }
+                    .onKeyPress(.upArrow) { recall(-1); return .handled }
+                    .onKeyPress(.downArrow) { recall(1); return .handled }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private var completionStrip: some View {
@@ -149,122 +215,67 @@ struct TerminalView: View {
                         candidates = []
                         focused = true
                     }
-                    .font(.caption.monospaced())
+                    .font(.caption2.monospaced())
                     .foregroundStyle(appearance.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
                     .background(appearance.panel, in: Capsule())
                     .overlay(Capsule().strokeBorder(appearance.accent.opacity(0.35), lineWidth: 0.75))
                 }
             }
-            .padding(.horizontal, appearance.spacing)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
         }
         .background(appearance.background)
     }
 
-    private var extraKeys: some View {
+    private var accessoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                keyPill("↑", tint: appearance.text) { recall(-1) }
-                    .accessibilityLabel("Previous command")
-                keyPill("↓", tint: appearance.text) { recall(1) }
-                    .accessibilityLabel("Next command")
+            HStack(spacing: 5) {
                 keyPill("TAB", tint: appearance.accent, action: complete)
-                keyPill("CTRL+C", tint: container.terminalTask != nil ? appearance.danger : .secondary) {
+                keyPill("^C", tint: container.terminalTask != nil ? appearance.danger : .secondary) {
                     container.terminalTask?.cancel()
                 }
+                keyPill("↑", tint: appearance.text) { recall(-1) }
+                keyPill("↓", tint: appearance.text) { recall(1) }
+                ForEach(["|", ">", "/", "-", "~"], id: \.self) { sym in
+                    keyPill(sym, tint: appearance.text) {
+                        input += sym
+                        focused = true
+                    }
+                }
                 ForEach(macros.keys) { key in
-                    keyPill(key.label, tint: appearance.text) {
+                    keyPill(key.label, tint: appearance.info) {
                         input += key.insertion
                         focused = true
                     }
                 }
-                keyPill("PASTE", tint: appearance.info) { pasteClipboard(); focused = true }
-                keyPill("CLR", tint: .secondary) { shell.clearOutput() }
+                keyPill("DÁN", tint: appearance.info) { pasteClipboard(); focused = true }
+                keyPill("XÓA", tint: .secondary) { shell.clearOutput() }
             }
-            .padding(.horizontal, appearance.spacing)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
         }
-        .background(appearance.background)
+        .background(appearance.panel)
     }
 
     private func keyPill(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .font(.caption.monospaced().weight(.semibold))
+            .font(.caption2.monospaced().weight(.semibold))
             .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .background(appearance.panel, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(tint.opacity(0.22), lineWidth: 0.75))
-    }
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !shell.attachments.isEmpty {
-                Button {
-                    shell.attachments.removeAll()
-                } label: {
-                    Label("\(shell.attachments.count) image(s) queued for AI · Tap to clear", systemImage: "photo.fill")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(appearance.info)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(appearance.info.opacity(0.14), in: Capsule())
-                }
-            }
-            Text(shell.promptPrefix)
-                .font(.caption2.monospaced().weight(.semibold))
-                .foregroundStyle(shell.replMode == .agy ? appearance.info : appearance.accent)
-                .lineLimit(1)
-            HStack(alignment: .bottom, spacing: 8) {
-                Button {
-                    pasteClipboard()
-                    focused = true
-                } label: {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("Paste text or image")
-
-                TextField(
-                    shell.replMode == .shell ? "python3, pip, codex, agy, git..." : "Ask \(shell.replMode == .agy ? "AGY" : "Codex") or /exit...",
-                    text: $input,
-                    axis: .vertical
-                )
-                .font(appearance.mono)
-                .lineLimit(1...6)
-                .focused($focused)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .onKeyPress(.tab) { complete(); return .handled }
-
-                Button {
-                    submit(input)
-                } label: {
-                    Image(systemName: "return")
-                        .font(.subheadline.weight(.bold))
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(shell.replMode == .agy ? appearance.info : appearance.accent)
-                .accessibilityLabel("Run command")
-                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || shell.isBusy)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .modifier(DeckSurface(appearance: appearance))
-        .padding(.horizontal, appearance.spacing)
-        .padding(.bottom, 10)
+            .padding(.horizontal, 9)
+            .frame(height: 30)
+            .background(appearance.surfaceRaised, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.opacity(0.22), lineWidth: 0.5))
     }
 
     private func submit(_ command: String) {
         guard container.terminalTask == nil, !shell.isBusy else { return }
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            focused = true
+            return
+        }
         input = ""
         candidates = []
         historyIndex = nil
