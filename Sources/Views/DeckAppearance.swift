@@ -84,9 +84,10 @@ struct ExtraKeyStorage: DynamicProperty {
 
 struct DeckSurface: ViewModifier {
     var appearance: DeckAppearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        if appearance.glass {
+        if appearance.glass && !reduceTransparency {
             if #available(iOS 26.0, *) {
                 content.glassEffect(.regular, in: .rect(cornerRadius: 20))
             } else {

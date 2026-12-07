@@ -29,6 +29,8 @@ final class AppContainer: ObservableObject {
     @Published var selectedAgentID: String
     @Published var selectedSessionID: UUID
     @Published var selectedTab: Int = 0
+    @Published var agentDraft = ""
+    @Published var agentDraftImages: [ImageAttachment] = []
     @Published var showCamera = false
     @Published var showCommandPalette = false
     @Published var pendingVaultOpenPath: String?
@@ -96,6 +98,8 @@ final class AppContainer: ObservableObject {
             pythonRuntime: py,
             jsRuntime: js,
             camera: cam,
+            webServer: web,
+            audio: aud,
             audit: logger,
             approval: approval,
             pluginsProvider: { [weak self] in self?.plugins ?? [] },
@@ -104,10 +108,11 @@ final class AppContainer: ObservableObject {
                 return await self.shell.runAgentCommand(cmd)
             }
         )
+        approval.canAuthorize = { [weak bio] in bio?.isLocked == false }
         self.agentRuntime = AgentRuntime(toolRegistry: self.toolRegistry, audit: logger, workspace: ws)
         self.shell.attach(container: self)
 
-        logger.log(.system, "AgentDeck v2 booted", detail: "python=\(py.isCompiledIn) agents=\(loadedAgents.count) plugins=\(loadedPlugins.count)")
+        logger.log(.system, "AgentDeck v3 booted", detail: "python=\(py.isCompiledIn) agents=\(loadedAgents.count) plugins=\(loadedPlugins.count)")
     }
 
     var activeAgent: AgentProfile {
@@ -187,6 +192,21 @@ final class AppContainer: ObservableObject {
         selectedAgentID = session.agentID
     }
 
+    func activateAgent(_ id: String) {
+        guard agent(withID: id) != nil else { return }
+        selectedAgentID = id
+        if sessions.first(where: { $0.id == selectedSessionID })?.agentID != id {
+            _ = createSession(for: id)
+        }
+    }
+
+    func addToAgentDraft(_ text: String, image: ImageAttachment? = nil) {
+        if !agentDraft.isEmpty { agentDraft += "\n\n" }
+        agentDraft += text
+        if let image { agentDraftImages.append(image) }
+        selectedTab = 1
+    }
+
     func stopTasks() {
         terminalTask?.cancel()
         agentTask?.cancel()
@@ -197,6 +217,7 @@ final class AppContainer: ObservableObject {
 
     func appendMessage(_ msg: ChatMessage, to sessionID: UUID) {
         guard let idx = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        guard !sessions[idx].messages.contains(where: { $0.id == msg.id }) else { return }
         sessions[idx].messages.append(msg)
         sessions[idx].updatedAt = Date()
         if sessions[idx].title.hasPrefix("Session") || sessions[idx].title.contains("Codex / AGY"),
@@ -208,19 +229,27 @@ final class AppContainer: ObservableObject {
 
     func discardPendingMessage(_ userID: UUID, in sessionID: UUID) {
         guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        guard !hasCompletedTurn(user: userID, session: sessionID) else { return }
         sessions[index].messages.removeAll { $0.id == userID || ($0.transient == true && $0.toolCallID == userID.uuidString) }
         saveSessions()
     }
 
+    func hasCompletedTurn(user: UUID, session: UUID) -> Bool {
+        sessions.first(where: { $0.id == session })?.messages.contains {
+            $0.role == .assistant && $0.toolCallID == user.uuidString && $0.transient != true
+        } == true
+    }
+
     func finishTurn(_ result: AgentTurnResult, user: UUID, session: UUID) {
         guard let index = sessions.firstIndex(where: { $0.id == session }) else { return }
-        sessions[index].messages.removeAll { $0.toolCallID == user.uuidString && $0.transient == true }
-        var message = result.assistantMessage
-        message.toolCallID = user.uuidString
-        if !sessions[index].messages.contains(where: { $0.role == .assistant && $0.toolCallID == user.uuidString }) {
-            appendMessage(message, to: session)
+        if !hasCompletedTurn(user: user, session: session) {
+            sessions[index].messages.removeAll { $0.toolCallID == user.uuidString && $0.transient == true }
+            var message = result.assistantMessage
+            message.toolCallID = user.uuidString
+            sessions[index].messages.append(message)
+            sessions[index].updatedAt = Date()
         }
-        if result.complete && workspace.saveJSON(sessions, fileName: "sessions.json") {
+        if workspace.saveJSON(sessions, fileName: "sessions.json"), hasCompletedTurn(user: user, session: session) {
             workspace.removeCheckpoint(named: checkpointFile(for: session))
         }
     }

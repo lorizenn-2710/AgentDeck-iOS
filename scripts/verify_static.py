@@ -1,4 +1,5 @@
 import ast
+import sys
 import importlib.util
 import json
 import plistlib
@@ -19,12 +20,17 @@ for subdir in ('Sources', 'Resources', 'Examples', 'scripts'):
             ast.parse(file.read_text(), filename=str(file))
 
 info = plistlib.loads((root / 'Resources/Info.plist').read_bytes())
-assert set(info.get('UIBackgroundModes', [])) <= {'audio'}
+assert info.get('UIBackgroundModes') == ['audio']
+assert set(info['NSBonjourServices']) == {'_ssh._tcp', '_http._tcp', '_smb._tcp'}
+assert len(info['UISupportedInterfaceOrientations~ipad']) == 4
 for req_key in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription', 'NSFaceIDUsageDescription', 'NSLocalNetworkUsageDescription'):
     assert info.get(req_key), f'Missing {req_key}'
 assert not info.get('NSAppTransportSecurity', {}).get('NSAllowsArbitraryLoads')
 assert not list(root.glob('Sources/**/*.entitlements'))
-assert 'CODE_SIGN_ENTITLEMENTS' not in (root / 'project.yml').read_text()
+settings = (root / 'project.yml').read_text()
+assert 'CODE_SIGN_ENTITLEMENTS' not in settings
+assert 'libsqlite3.tbd' in settings
+assert not sys.flags.optimize, 'Run without Python -O to enforce verification assertions'
 
 for shell in (root / 'scripts').glob('*.sh'):
     for python in re.findall(r"python3 - <<'PY'\n(.*?)\nPY", shell.read_text(), re.S):
@@ -60,4 +66,8 @@ stdout, stderr, status = module.execute(json.dumps(request))
 assert (stdout, stderr, status) == ('8\n', '', 0), (stdout, stderr, status)
 request.update(payload='import os; assert "AGENTDECK_VERIFY_TEMP" not in os.environ', env={})
 assert module.execute(json.dumps(request)) == ('', '', 0)
+request.update(payload="import sys; sys.stderr.write('START' + 'x' * 750000); raise ValueError('final diagnostic')")
+stdout, stderr, status = module.execute(json.dumps(request))
+assert status == 1 and not stdout and stderr.startswith('START'), status
+assert 'characters omitted' in stderr and stderr.rstrip().endswith('ValueError: final diagnostic')
 print('Python AST, embedded Python snippets, host harness smoke test, plist, JSON and CA bundle passed.')

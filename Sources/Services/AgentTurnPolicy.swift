@@ -125,20 +125,30 @@ enum AgentTurnPolicy {
         guard (0...maxSteps).contains(checkpoint.step), checkpoint.nextTool >= 0,
               checkpoint.responses.count == checkpoint.nextTool else { throw AgentStreamError.invalidCheckpoint }
         let frames = try groups(checkpoint.frames.map(decode), gemini: gemini)
-        let committed = try frames.reduce(into: 0) { count, group in
-            count += try AgentStreamingTurn.calls(in: group[0], gemini: gemini).count
-        }
-        guard checkpoint.records.count == committed + checkpoint.nextTool
+        let batches = try frames.map { try AgentStreamingTurn.calls(in: $0[0], gemini: gemini) }
+        let committed = batches.flatMap { $0 }
+        guard batches.filter({ !$0.isEmpty }).count == checkpoint.step,
+              checkpoint.records.count == committed.count + checkpoint.nextTool,
+              zip(committed, checkpoint.records).allSatisfy(matchesRecord)
         else { throw AgentStreamError.invalidCheckpoint }
         guard let pending = checkpoint.pending else {
             guard checkpoint.nextTool == 0, !checkpoint.executingTool else { throw AgentStreamError.invalidCheckpoint }
             return
         }
-        let calls = try AgentStreamingTurn.calls(in: decode(pending), gemini: gemini)
-        guard checkpoint.answer == nil, checkpoint.step < maxSteps, !calls.isEmpty,
+        let frame = try decode(pending)
+        let calls = try AgentStreamingTurn.calls(in: frame, gemini: gemini)
+        guard frame["role"] as? String == (gemini ? "model" : "assistant"),
+              checkpoint.answer == nil, checkpoint.step < maxSteps, !calls.isEmpty,
               checkpoint.nextTool <= calls.count,
               !checkpoint.executingTool || checkpoint.nextTool < calls.count else { throw AgentStreamError.invalidCheckpoint }
-        try validateResponses(checkpoint.responses.map(decode), against: Array(calls.prefix(checkpoint.nextTool)), gemini: gemini)
+        let savedCalls = Array(calls.prefix(checkpoint.nextTool))
+        guard zip(savedCalls, checkpoint.records.dropFirst(committed.count)).allSatisfy(matchesRecord)
+        else { throw AgentStreamError.invalidCheckpoint }
+        try validateResponses(checkpoint.responses.map(decode), against: savedCalls, gemini: gemini)
+    }
+
+    private static func matchesRecord(_ pair: (AgentToolInvocation, ToolCallRecord)) -> Bool {
+        pair.0.name == pair.1.name && argumentKey(pair.0.arguments) == argumentKey(pair.1.argumentsJSON)
     }
 
     static func compact(_ frames: [[String: Any]], gemini: Bool, outputBytes: Int) -> [[String: Any]] {

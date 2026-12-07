@@ -158,10 +158,11 @@ final class AgentRuntime {
 
                 guard let pending = state.pending else { throw AgentStreamError.invalidResponse }
                 let calls = try AgentStreamingTurn.calls(in: AgentTurnPolicy.decode(pending), gemini: gemini)
+                let previouslySuppressed = state.records.dropLast(state.nextTool).contains { $0.retrySuppressed == true }
                 while state.nextTool < calls.count {
                     try Task.checkCancellation()
                     let call = calls[state.nextTool]
-                    let record: ToolCallRecord
+                    var record: ToolCallRecord
                     if state.executingTool {
                         record = ToolCallRecord(id: UUID().uuidString, name: call.name, argumentsJSON: call.arguments,
                             output: "Execution outcome is unknown after interruption. Verify state before attempting this operation again.",
@@ -174,6 +175,10 @@ final class AgentRuntime {
                         try workspace.saveCheckpoint(state, named: file)
                         onStatus("Running \(call.name)")
                         record = await toolRegistry.execute(name: call.name, argumentsJSON: call.arguments, allowedNames: allowed)
+                    }
+                    if !record.succeeded, record.retrySuppressed != true, record.outcomeUnknown != true,
+                       AgentTurnPolicy.stopReason(for: call, records: state.records + [record]) != nil {
+                        record.output += "\n" + AgentTurnPolicy.strategyInstruction
                     }
                     state.records.append(record)
                     state.responses.append(try AgentTurnPolicy.encode(AgentTurnPolicy.response(for: call, record: record, gemini: gemini)))
@@ -192,8 +197,7 @@ final class AgentRuntime {
                 state.nextTool = 0
                 state.step += 1
                 // A model that ignored the recovery instruction gets one attempt to change course.
-                let suppressions = state.records.filter { $0.retrySuppressed == true }
-                if suppressions.count >= 2 {
+                if previouslySuppressed && state.records.suffix(calls.count).contains(where: { $0.retrySuppressed == true }) {
                     state.answer = "The agent kept requesting a blocked operation. Check the last tool error or give it a different approach."
                     state.frames.append(try AgentTurnPolicy.encode(assistantFrame(state.answer ?? "", gemini: gemini)))
                     try workspace.saveCheckpoint(state, named: file)
@@ -398,10 +402,13 @@ final class AgentRuntime {
                     let arguments = String(decoding: try AgentTurnPolicy.encode(args), as: UTF8.self)
                     let invocation = AgentToolInvocation(id: nil, name: name, arguments: arguments)
                     let record: ToolCallRecord
-                    if state.executingTool || AgentTurnPolicy.stopReason(for: invocation, records: state.records) != nil {
-                        let reason = state.executingTool ? "Execution outcome is unknown after interruption. Verify the result." : AgentTurnPolicy.strategyInstruction
+                    if state.executingTool {
+                        record = ToolCallRecord(id: UUID().uuidString, name: name, argumentsJSON: arguments,
+                            output: "Execution outcome is unknown after interruption. Verify the result.",
+                            succeeded: false, durationMs: 0, outcomeUnknown: true)
+                    } else if let reason = AgentTurnPolicy.stopReason(for: invocation, records: state.records) {
                         record = ToolCallRecord(id: UUID().uuidString, name: name, argumentsJSON: arguments, output: reason,
-                            succeeded: false, durationMs: 0, outcomeUnknown: state.executingTool, retrySuppressed: !state.executingTool)
+                            succeeded: false, durationMs: 0, retrySuppressed: true)
                     } else {
                         state.executingTool = true
                         try workspace.saveCheckpoint(state, named: file)

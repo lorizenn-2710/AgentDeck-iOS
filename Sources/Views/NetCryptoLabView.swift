@@ -5,47 +5,153 @@ import UIKit
 
 @MainActor
 final class LANServiceScanner: ObservableObject {
-    @Published var discovered: [String] = []
-    @Published var isScanning = false
+    @Published private(set) var discovered: [String] = []
+    @Published private(set) var isScanning = false
+    @Published private(set) var status = ""
     private var browsers: [NWBrowser] = []
+    private var serviceResults: [String: [String]] = [:]
+    private var deadline: Task<Void, Never>?
+    private var generation = UUID()
+    private let queue = DispatchQueue(label: "com.astrix.agentdeck.bonjour", qos: .utility)
 
     func startScan() {
         stopScan()
+        let token = generation
         isScanning = true
+        status = "Browsing local Bonjour services…"
         discovered = []
-        let types = ["_ssh._tcp", "_http._tcp", "_smb._tcp"]
-        for serviceType in types {
-            let descriptor = NWBrowser.Descriptor.bonjour(type: serviceType, domain: "local.")
-            let browser = NWBrowser(for: descriptor, using: .tcp)
+        serviceResults.removeAll()
+        for type in ["_ssh._tcp", "_http._tcp", "_smb._tcp"] {
+            let browser = NWBrowser(for: .bonjour(type: type, domain: "local."), using: .tcp)
             browser.browseResultsChangedHandler = { [weak self] results, _ in
-                let names = results.map { res -> String in
-                    switch res.endpoint {
-                    case .service(let name, let type, let domain, _):
+                let names = results.prefix(200).map { result in
+                    if case .service(let name, let type, let domain, _) = result.endpoint {
                         return "\(name) [\(type) · \(domain)]"
-                    default:
-                        return String(describing: res.endpoint)
                     }
+                    return String(describing: result.endpoint)
                 }
                 Task { @MainActor in
-                    guard let self else { return }
-                    let merged = Set(self.discovered + names)
-                    self.discovered = merged.sorted()
+                    guard let self, self.generation == token else { return }
+                    self.serviceResults[type] = names
+                    self.discovered = Set(self.serviceResults.values.joined()).sorted()
                 }
             }
-            browser.start(queue: DispatchQueue.global(qos: .utility))
+            browser.stateUpdateHandler = { [weak self] state in
+                let reason: String
+                switch state {
+                case .failed(let error): reason = error.localizedDescription
+                case .waiting(let error): reason = error.localizedDescription
+                default: return
+                }
+                Task { @MainActor in
+                    guard let self, self.generation == token else { return }
+                    self.status = reason
+                }
+            }
             browsers.append(browser)
+            browser.start(queue: queue)
+        }
+        deadline = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(20))
+                guard let self, self.generation == token else { return }
+                self.stopScan()
+            } catch {}
         }
     }
 
     func stopScan() {
-        for b in browsers { b.cancel() }
+        generation = UUID()
+        deadline?.cancel()
+        deadline = nil
+        for browser in browsers { browser.cancel() }
         browsers.removeAll()
         isScanning = false
+        if status == "Browsing local Bonjour services…" { status = "" }
+    }
+}
+
+@MainActor
+private final class LabWebSocket: ObservableObject {
+    @Published private(set) var log: [String] = []
+    @Published private(set) var active = false
+    private var session: URLSession?
+    private var socket: URLSessionWebSocketTask?
+    private var receiver: Task<Void, Never>?
+
+    func connect(_ input: String) {
+        guard socket == nil, let url = BoundedHTTP.url(input, schemes: ["ws", "wss"]) else {
+            append("Enter a ws:// or wss:// URL.")
+            return
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 300
+        config.urlCredentialStorage = nil
+        config.httpShouldSetCookies = false
+        let session = URLSession(configuration: config, delegate: PrivateHTTPSessionDelegate(), delegateQueue: nil)
+        let socket = session.webSocketTask(with: url)
+        socket.maximumMessageSize = 65_536
+        self.session = session
+        self.socket = socket
+        active = true
+        append("Connecting to \(url.host ?? "endpoint")…")
+        socket.resume()
+        receiver = Task { [weak self] in
+            do {
+                while !Task.isCancelled {
+                    let message = try await socket.receive()
+                    guard let self, self.socket === socket else { return }
+                    switch message {
+                    case .string(let text): self.append("<- \(text)")
+                    case .data(let data): self.append("<- <binary \(data.count) B>")
+                    @unknown default: break
+                    }
+                }
+            } catch {
+                guard let self, self.socket === socket else { return }
+                self.append("Closed: \(error.localizedDescription)")
+                self.close()
+            }
+        }
+    }
+
+    func close(logged: Bool = false) {
+        let previous = socket
+        socket = nil
+        receiver?.cancel()
+        receiver = nil
+        previous?.cancel(with: .goingAway, reason: nil)
+        session?.invalidateAndCancel()
+        session = nil
+        active = false
+        if logged && previous != nil { append("Disconnected") }
+    }
+
+    func send(_ text: String) {
+        guard let socket else { return }
+        guard text.utf8.count <= 65_536 else { append("Message exceeds 64 KiB."); return }
+        append("-> \(text)")
+        socket.send(.string(text)) { [weak self, weak socket] error in
+            guard let error else { return }
+            let message = error.localizedDescription
+            Task { @MainActor in
+                guard let self, let socket, self.socket === socket else { return }
+                self.append(message)
+            }
+        }
+    }
+
+    private func append(_ text: String) {
+        log.append(AgentTurnPolicy.clip(text, bytes: 2_048))
+        if log.count > 100 { log.removeFirst() }
     }
 }
 
 struct NetCryptoLabView: View {
     @State private var mode = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     private var appearance = DeckAppearance()
 
     // REST Client
@@ -57,13 +163,12 @@ struct NetCryptoLabView: View {
     @State private var responseStatus = ""
     @State private var responseLatencyMs = 0
     @State private var responseText = ""
-    @State private var isSendingHTTP = false
+    @State private var requestTask: Task<Void, Never>?
 
     // WebSocket
     @State private var wsURL = "wss://echo.websocket.events"
     @State private var wsMessage = "Hello from AgentDeck iOS"
-    @State private var wsLog: [String] = []
-    @State private var wsTask: URLSessionWebSocketTask?
+    @StateObject private var webSocket = LabWebSocket()
 
     // LAN Bonjour
     @StateObject private var lanScanner = LANServiceScanner()
@@ -71,7 +176,7 @@ struct NetCryptoLabView: View {
     // CyberChef / Crypto / Regex
     @State private var chefInput = ""
     @State private var chefOutput = ""
-    @State private var regexPattern = #"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"#
+    @State private var regexPattern = #"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"#
 
     var body: some View {
         VStack(spacing: 0) {
@@ -81,7 +186,8 @@ struct NetCryptoLabView: View {
                 Text("LAN Scan").tag(2)
                 Text("CyberChef").tag(3)
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
 
             switch mode {
@@ -94,9 +200,10 @@ struct NetCryptoLabView: View {
         .background(appearance.background)
         .navigationTitle("Net & Crypto Lab")
         .navigationBarTitleDisplayMode(.inline)
-        .onDisappear {
-            wsTask?.cancel(with: .goingAway, reason: nil)
-            lanScanner.stopScan()
+        .onDisappear { stopNetworkTasks() }
+        .onChange(of: mode) { _, _ in stopNetworkTasks() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { stopNetworkTasks() }
         }
     }
 
@@ -148,21 +255,24 @@ struct NetCryptoLabView: View {
 
                 HStack(spacing: 10) {
                     Button {
-                        Task { await sendHTTP() }
+                        requestTask = Task {
+                            await sendHTTP()
+                            if !Task.isCancelled { requestTask = nil }
+                        }
                     } label: {
-                        Label(isSendingHTTP ? "Sending..." : "Send Request", systemImage: "paperplane.fill")
+                        Label(requestTask != nil ? "Sending..." : "Send Request", systemImage: "paperplane.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.black)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(appearance.accent, in: RoundedRectangle(cornerRadius: 10))
                     }
-                    .disabled(isSendingHTTP)
+                    .disabled(requestTask != nil)
 
                     Button("Copy cURL") {
-                        var cmd = "curl -X \(httpMethod) '\(urlInput)'"
-                        if !headerKey.isEmpty { cmd += " -H '\(headerKey): \(headerVal)'" }
-                        if !requestBody.isEmpty && httpMethod != "GET" { cmd += " -d '\(requestBody)'" }
+                        var cmd = "curl -X \(httpMethod) \(ShellSyntax.quote(urlInput))"
+                        if !headerKey.isEmpty { cmd += " -H \(ShellSyntax.quote(headerKey + ": " + headerVal))" }
+                        if !requestBody.isEmpty && httpMethod != "GET" { cmd += " -d \(ShellSyntax.quote(requestBody))" }
                         UIPasteboard.general.string = cmd
                     }
                     .font(.caption.weight(.semibold))
@@ -182,8 +292,8 @@ struct NetCryptoLabView: View {
                             Button("Copy") { UIPasteboard.general.string = responseText }
                                 .font(.caption2.weight(.semibold))
                         }
-                        Text(CodePresentation.syntax(responseText, language: "json", base: appearance.text))
-                            .font(.system(size: 11, design: .monospaced))
+                        Text(verbatim: responseText)
+                            .font(appearance.mono)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -207,12 +317,12 @@ struct NetCryptoLabView: View {
                     .textInputAutocapitalization(.never)
                     .padding(10)
                     .background(appearance.panel, in: RoundedRectangle(cornerRadius: 10))
-                Button(wsTask == nil ? "Connect" : "Close") {
-                    if wsTask == nil { connectWS() }
-                    else { disconnectWS() }
+                Button(webSocket.active ? "Close" : "Connect") {
+                    if webSocket.active { webSocket.close(logged: true) }
+                    else { webSocket.connect(wsURL) }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(wsTask == nil ? appearance.accent : appearance.danger)
+                .tint(webSocket.active ? appearance.danger : appearance.accent)
             }
             .padding(.horizontal, 14)
 
@@ -221,15 +331,15 @@ struct NetCryptoLabView: View {
                     .font(.caption.monospaced())
                     .padding(10)
                     .background(appearance.panel, in: RoundedRectangle(cornerRadius: 10))
-                Button("Send") { sendWS() }
+                Button("Send") { webSocket.send(wsMessage) }
                     .buttonStyle(.bordered)
-                    .disabled(wsTask == nil)
+                    .disabled(!webSocket.active)
             }
             .padding(.horizontal, 14)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(wsLog.enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(webSocket.log.enumerated()), id: \.offset) { _, line in
                         Text(line)
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(line.hasPrefix("->") ? appearance.accent : appearance.text)
@@ -246,12 +356,12 @@ struct NetCryptoLabView: View {
 
     private var lanScanView: some View {
         VStack(spacing: 10) {
-            HStack {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
                 Text("Wi-Fi IP: \(WebDevServerService.wifiIPAddress() ?? "Unavailable")")
                     .font(.caption.monospaced())
                     .foregroundStyle(appearance.info)
-                Spacer()
-                Button(lanScanner.isScanning ? "Stop Scan" : "Scan LAN (_ssh / _http / _smb)") {
+                Button(lanScanner.isScanning ? "Stop Scan" : "Scan LAN") {
                     if lanScanner.isScanning { lanScanner.stopScan() }
                     else { lanScanner.startScan() }
                 }
@@ -263,7 +373,7 @@ struct NetCryptoLabView: View {
 
             List {
                 if lanScanner.discovered.isEmpty {
-                    Text(lanScanner.isScanning ? "Browsing local Bonjour services..." : "Tap Scan LAN to discover local SSH, HTTP, and SMB servers on your Wi-Fi network.")
+                    Text(lanScanner.status.isEmpty ? "Scan for local SSH, HTTP and SMB services." : lanScanner.status)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .listRowBackground(appearance.panel)
@@ -378,16 +488,24 @@ struct NetCryptoLabView: View {
     // MARK: - Helpers
 
     private func sendHTTP() async {
-        guard let url = URL(string: urlInput.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+        guard let url = BoundedHTTP.url(urlInput, schemes: ["http", "https"]) else {
             responseStatus = "Invalid URL"
             return
         }
-        isSendingHTTP = true
-        defer { isSendingHTTP = false }
+        let key = headerKey.trimmingCharacters(in: .whitespaces)
+        let validHeader = key.isEmpty || key.range(of: "^[A-Za-z0-9!#$%&'*+.^_|~-]+$", options: .regularExpression) != nil
+        guard validHeader, !headerVal.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              requestBody.utf8.count <= 262_144 else {
+            responseStatus = "Invalid header or request body exceeds 256 KiB"
+            responseText = ""
+            return
+        }
+        responseText = ""
+        responseStatus = ""
         let start = Date()
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = httpMethod
-        if !headerKey.isEmpty { req.setValue(headerVal, forHTTPHeaderField: headerKey) }
+        if !key.isEmpty { req.setValue(headerVal, forHTTPHeaderField: key) }
         if httpMethod != "GET" && !requestBody.isEmpty {
             req.httpBody = Data(requestBody.utf8)
             if req.value(forHTTPHeaderField: "Content-Type") == nil {
@@ -395,66 +513,30 @@ struct NetCryptoLabView: View {
             }
         }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await BoundedHTTP.load(req, limit: 262_144)
+            try Task.checkCancellation()
             responseLatencyMs = Int(Date().timeIntervalSince(start) * 1000)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let code = resp.statusCode
             responseStatus = "HTTP \(code) · \(data.count) bytes"
             if let obj = try? JSONSerialization.jsonObject(with: data),
                let pretty = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
                let text = String(data: pretty, encoding: .utf8) {
-                responseText = text
+                responseText = AgentTurnPolicy.clip(text, bytes: 32_768)
             } else {
-                responseText = String(data: data, encoding: .utf8) ?? "<binary \(data.count) bytes>"
+                responseText = AgentTurnPolicy.clip(String(data: data, encoding: .utf8) ?? "<binary \(data.count) bytes>", bytes: 32_768)
             }
         } catch {
+            guard !Task.isCancelled else { return }
             responseStatus = "Error"
             responseText = error.localizedDescription
         }
     }
 
-    private func connectWS() {
-        guard let url = URL(string: wsURL.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
-        let task = URLSession.shared.webSocketTask(with: url)
-        wsTask = task
-        task.resume()
-        wsLog.append("== Connected \(wsURL)")
-        receiveWSLoop(task)
-    }
-
-    private func disconnectWS() {
-        wsTask?.cancel(with: .normalClosure, reason: nil)
-        wsTask = nil
-        wsLog.append("== Disconnected")
-    }
-
-    private func sendWS() {
-        guard let task = wsTask else { return }
-        let msg = wsMessage
-        wsLog.append("-> \(msg)")
-        task.send(.string(msg)) { err in
-            if let err {
-                DispatchQueue.main.async { wsLog.append("!! \(err.localizedDescription)") }
-            }
-        }
-    }
-
-    private func receiveWSLoop(_ task: URLSessionWebSocketTask) {
-        task.receive { result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let message):
-                    switch message {
-                    case .string(let s): wsLog.append("<- \(s)")
-                    case .data(let d): wsLog.append("<- <binary \(d.count) B>")
-                    @unknown default: break
-                    }
-                    if wsTask === task { receiveWSLoop(task) }
-                case .failure(let err):
-                    wsLog.append("!! \(err.localizedDescription)")
-                    if wsTask === task { wsTask = nil }
-                }
-            }
-        }
+    private func stopNetworkTasks() {
+        requestTask?.cancel()
+        requestTask = nil
+        webSocket.close()
+        lanScanner.stopScan()
     }
 
     private func decodeJWT(_ raw: String) -> String {

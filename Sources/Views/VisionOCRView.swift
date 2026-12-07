@@ -8,6 +8,7 @@ struct VisionOCRView: View {
     @State private var sourceImage: UIImage?
     @State private var extractedText = ""
     @State private var isScanning = false
+    @State private var scanTask: Task<Void, Never>?
     @State private var errorMessage: String?
     private var appearance = DeckAppearance()
 
@@ -26,6 +27,7 @@ struct VisionOCRView: View {
 
                     Button {
                         if let clip = UIPasteboard.general.image {
+                            photoItem = nil
                             scanImage(clip)
                         } else {
                             errorMessage = "Clipboard does not contain an image."
@@ -67,20 +69,9 @@ struct VisionOCRView: View {
 
                 if !extractedText.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("EXTRACTED TEXT")
-                                .font(.caption2.monospaced().weight(.bold))
-                                .foregroundStyle(appearance.info)
-                            Spacer()
-                            Button("Copy") { UIPasteboard.general.string = extractedText }
-                                .font(.caption.weight(.semibold))
-                            Button("Save to Workspace") {
-                                let name = "ocr/scan_\(Int(Date().timeIntervalSince1970)).txt"
-                                try? container.workspace.writeFile(name, content: extractedText)
-                                errorMessage = "Saved to \(name)"
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(appearance.accent)
+                        ViewThatFits(in: .horizontal) {
+                            HStack { resultActions }
+                            VStack(alignment: .leading) { resultActions }
                         }
 
                         Text(extractedText)
@@ -94,44 +85,83 @@ struct VisionOCRView: View {
                     .padding(14)
                     .background(appearance.panel, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(appearance.border, lineWidth: 0.75))
-                } else if !isScanning {
+                } else if !isScanning && sourceImage == nil {
                     ContentUnavailableView(
-                        "Offline Neural Engine OCR",
+                        "Offline OCR",
                         systemImage: "text.viewfinder",
-                        description: Text("Pick a screenshot/photo or paste from clipboard to extract code, documents, or Vietnamese/English text completely offline.")
+                        description: Text("Pick or paste an image to extract Vietnamese and English text.")
                     )
                     .padding(.top, 24)
                 }
             }
-            .padding(16)
+            .padding(14)
         }
         .background(appearance.background)
         .navigationTitle("Vision OCR")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: photoItem) { _, newItem in
-            guard let newItem else { return }
-            Task {
-                if let data = try? await newItem.loadTransferable(type: Data.self),
-                   let img = UIImage(data: data) {
-                    scanImage(img)
-                }
-                photoItem = nil
+        .task(id: photoItem) {
+            guard let photoItem else { return }
+            do {
+                guard let data = try await photoItem.loadTransferable(type: Data.self) else { return }
+                let image = try VisionOCRService.thumbnail(from: data)
+                try Task.checkCancellation()
+                scanImage(image)
+            } catch {
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
+            }
+        }
+        .onDisappear {
+            scanTask?.cancel()
+            scanTask = nil
+            isScanning = false
+        }
+    }
+
+    @ViewBuilder
+    private var resultActions: some View {
+        Button("Send to Agent") { sendToAgent(includeImage: false) }
+            .buttonStyle(.borderedProminent)
+        Menu("More", systemImage: "ellipsis.circle") {
+            Button("Send Text and Image", systemImage: "photo") { sendToAgent(includeImage: true) }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = extractedText }
+            Button("Save to Workspace", systemImage: "square.and.arrow.down") {
+                let path = "ocr/scan_\(UUID().uuidString.prefix(8)).txt"
+                do { try container.workspace.createFile(path, content: extractedText) }
+                catch { errorMessage = error.localizedDescription }
             }
         }
     }
 
+    private func sendToAgent(includeImage: Bool) {
+        do {
+            var image: ImageAttachment?
+            if includeImage, let sourceImage {
+                guard container.agentDraftImages.count < 4 else {
+                    errorMessage = "The draft already has four images."
+                    return
+                }
+                image = try container.workspace.saveImage(sourceImage)
+            }
+            container.addToAgentDraft("OCR text:\n\n" + extractedText, image: image)
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     private func scanImage(_ image: UIImage) {
+        scanTask?.cancel()
         sourceImage = image
         isScanning = true
+        extractedText = ""
         errorMessage = nil
-        Task {
-            defer { isScanning = false }
+        scanTask = Task {
             do {
                 let text = try await VisionOCRService.recognizeText(in: image)
-                extractedText = text.isEmpty ? "(No text detected)" : text
+                try Task.checkCancellation()
+                if text.isEmpty { errorMessage = "No text detected." }
+                else { extractedText = text }
             } catch {
-                errorMessage = error.localizedDescription
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
             }
+            if !Task.isCancelled { isScanning = false; scanTask = nil }
         }
     }
 }

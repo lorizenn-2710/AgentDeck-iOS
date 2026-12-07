@@ -1,6 +1,5 @@
 import Foundation
 import CryptoKit
-import SQLite3
 
 struct HexPageResult: Sendable {
     let offset: UInt64
@@ -8,17 +7,11 @@ struct HexPageResult: Sendable {
     let lines: [String]
 }
 
-struct SQLiteQueryResult: Sendable {
-    let columns: [String]
-    let rows: [[String]]
-    let error: String?
-}
-
 enum FileInspectorService {
     // MARK: - Paginated Hex Dump
 
     static func hexDump(url: URL, offset: UInt64, length: Int = 2048) throws -> HexPageResult {
-        try requireRegularFile(url)
+        try WorkspaceStore.requireRegularFile(url)
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let totalSize = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
         let handle = try FileHandle(forReadingFrom: url)
@@ -57,7 +50,7 @@ enum FileInspectorService {
     }
 
     static func sha256Hex(url: URL) throws -> String {
-        try requireRegularFile(url)
+        try WorkspaceStore.requireRegularFile(url)
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
@@ -74,13 +67,6 @@ enum FileInspectorService {
         return try? MachOInspector.inspect(handle)
     }
 
-    static func requireRegularFile(_ url: URL) throws {
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard url.isFileURL, values.isRegularFile == true, values.isSymbolicLink != true else {
-            throw WorkspaceError.invalidPath
-        }
-    }
-
     static func summary(url: URL, path: String) async throws -> String {
         let work = Task.detached(priority: .utility) {
             let sha = try sha256Hex(url: url)
@@ -91,7 +77,7 @@ enum FileInspectorService {
             }
             switch url.pathExtension.lowercased() {
             case "sqlite", "sqlite3", "db":
-                let tables = sqliteTables(url: url)
+                let tables = SQLiteInspector.tables(url: url)
                 if let error = tables.error { lines.append("SQLite: \(error)") }
                 else { lines.append("SQLite tables: \(tables.rows.compactMap(\.first).joined(separator: ", "))") }
             case "plist":
@@ -107,7 +93,7 @@ enum FileInspectorService {
     // MARK: - Binary & XML Property List Inspector
 
     static func readPlistAsXML(url: URL) throws -> (xml: String, format: PropertyListSerialization.PropertyListFormat) {
-        try requireRegularFile(url)
+        try WorkspaceStore.requireRegularFile(url)
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let data = try handle.read(upToCount: 1_048_577) ?? Data()
@@ -123,126 +109,13 @@ enum FileInspectorService {
     }
 
     static func writeXMLToPlist(xml: String, to url: URL, format: PropertyListSerialization.PropertyListFormat) throws {
-        try requireRegularFile(url)
+        try WorkspaceStore.requireRegularFile(url)
         guard xml.utf8.count <= 2_097_152 else { throw CocoaError(.fileWriteOutOfSpace) }
         let obj = try PropertyListSerialization.propertyList(from: Data(xml.utf8), options: [], format: nil)
         guard PropertyListSerialization.propertyList(obj, isValidFor: format) else { throw WorkspaceError.encodingFailed }
         let out = try PropertyListSerialization.data(fromPropertyList: obj, format: format, options: 0)
         guard out.count <= 1_048_576 else { throw CocoaError(.fileWriteOutOfSpace) }
         try out.write(to: url, options: .atomic)
-    }
-
-    // MARK: - Native SQLite3 Browser
-
-    static func sqliteTables(url: URL) -> SQLiteQueryResult {
-        runSQLiteQuery(url: url, sql: "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name;")
-    }
-
-    static func runSQLiteQuery(url: URL, sql: String, maxRows: Int = 200) -> SQLiteQueryResult {
-        func fail(_ text: String) -> SQLiteQueryResult { SQLiteQueryResult(columns: [], rows: [], error: text) }
-        do {
-            try requireRegularFile(url)
-            for suffix in ["-wal", "-shm", "-journal"] {
-                let sidecar = url.path + suffix
-                guard (try? FileManager.default.destinationOfSymbolicLink(atPath: sidecar)) == nil else {
-                    return fail("Database sidecars must not be symbolic links.")
-                }
-                if FileManager.default.fileExists(atPath: sidecar) {
-                    try requireRegularFile(URL(fileURLWithPath: sidecar))
-                }
-            }
-        } catch { return fail(error.localizedDescription) }
-        guard !sql.utf8.contains(0), sql.utf8.count <= 16_384 else { return fail("SQL exceeds the input limit.") }
-        var connection: OpaquePointer?
-        let uri = url.absoluteString + "?mode=ro&immutable=1"
-        let code = sqlite3_open_v2(uri, &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_URI, nil)
-        defer { if let connection { sqlite3_close(connection) } }
-        guard code == SQLITE_OK, let db = connection else {
-            return fail(connection.map { String(cString: sqlite3_errmsg($0)) } ?? "Could not open SQLite database.")
-        }
-        guard sqlite3_exec(db, "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON;",
-                           nil, nil, nil) == SQLITE_OK else { return fail(String(cString: sqlite3_errmsg(db))) }
-        sqlite3_limit(db, SQLITE_LIMIT_ATTACHED, 0)
-        sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 2_097_152)
-        sqlite3_limit(db, SQLITE_LIMIT_COLUMN, 128)
-        sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 16_384)
-        sqlite3_limit(db, SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 512)
-        sqlite3_busy_timeout(db, 250)
-        guard sqlite3_set_authorizer(db, { _, action, _, argument, _, _ in
-            switch action {
-            case SQLITE_SELECT, SQLITE_READ, SQLITE_RECURSIVE: return SQLITE_OK
-            case SQLITE_FUNCTION:
-                let name = argument.map { String(cString: $0).lowercased() } ?? ""
-                return ["load_extension", "readfile", "writefile", "fts3_tokenizer"].contains(name) ? SQLITE_DENY : SQLITE_OK
-            default: return SQLITE_DENY
-            }
-        }, nil) == SQLITE_OK else { return fail("Could not restrict the SQLite connection.") }
-        final class QueryDeadline {
-            let end = ProcessInfo.processInfo.systemUptime + 1.5
-        }
-        let deadline = QueryDeadline()
-        let context = Unmanaged.passUnretained(deadline).toOpaque()
-        defer { sqlite3_progress_handler(db, 0, nil, nil); withExtendedLifetime(deadline) {} }
-        sqlite3_progress_handler(db, 1_000, { pointer in
-            guard let pointer else { return 1 }
-            let deadline = Unmanaged<QueryDeadline>.fromOpaque(pointer).takeUnretainedValue()
-            return Task.isCancelled || ProcessInfo.processInfo.systemUptime >= deadline.end ? 1 : 0
-        }, context)
-
-        var statement: OpaquePointer?
-        var extraSQL = false
-        let prepare = sql.withCString { input in
-            var tail: UnsafePointer<CChar>?
-            let status = sqlite3_prepare_v3(db, input, -1, UInt32(SQLITE_PREPARE_NO_VTAB), &statement, &tail)
-            if let tail { extraSQL = !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            return status
-        }
-        defer { if let statement { sqlite3_finalize(statement) } }
-        guard prepare == SQLITE_OK, let stmt = statement else { return fail(String(cString: sqlite3_errmsg(db))) }
-        guard !extraSQL, sqlite3_stmt_readonly(stmt) != 0 else { return fail("Enter one read-only SELECT statement.") }
-
-        let colCount = Int(sqlite3_column_count(stmt))
-        var columns: [String] = []
-        for i in 0..<colCount {
-            if let namePtr = sqlite3_column_name(stmt, Int32(i)) {
-                columns.append(String(cString: namePtr))
-            } else {
-                columns.append("col_\(i)")
-            }
-        }
-
-        var rows: [[String]] = []
-        while rows.count < min(200, max(0, maxRows)) {
-            let status = sqlite3_step(stmt)
-            if status == SQLITE_DONE { break }
-            guard status == SQLITE_ROW else { return fail(String(cString: sqlite3_errmsg(db))) }
-            var row: [String] = []
-            for i in 0..<colCount {
-                let colType = sqlite3_column_type(stmt, Int32(i))
-                switch colType {
-                case SQLITE_NULL:
-                    row.append("NULL")
-                case SQLITE_INTEGER:
-                    row.append(String(sqlite3_column_int64(stmt, Int32(i))))
-                case SQLITE_FLOAT:
-                    row.append(String(sqlite3_column_double(stmt, Int32(i))))
-                case SQLITE_BLOB:
-                    let len = sqlite3_column_bytes(stmt, Int32(i))
-                    row.append("<BLOB \(len) B>")
-                default:
-                    if let cstr = sqlite3_column_text(stmt, Int32(i)) {
-                        let bytes = Int(sqlite3_column_bytes(stmt, Int32(i)))
-                        let text = String(decoding: UnsafeBufferPointer(start: cstr, count: min(bytes, 512)), as: UTF8.self)
-                        row.append(text + (bytes > 512 ? "…" : ""))
-                    } else {
-                        row.append("")
-                    }
-                }
-            }
-            rows.append(row)
-        }
-
-        return SQLiteQueryResult(columns: columns, rows: rows, error: nil)
     }
 
 }

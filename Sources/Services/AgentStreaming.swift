@@ -156,7 +156,7 @@ struct AgentStreamingTurn {
             ? (message["parts"] as? [[String: Any]] ?? []).compactMap { $0["functionCall"] }
             : message["tool_calls"] as? [Any] ?? []
         var ids = Set<String>()
-        guard raw.count <= 100 else { throw AgentStreamError.invalidResponse }
+        guard raw.count <= 16 else { throw AgentStreamError.invalidResponse }
         return try raw.map { item in
             guard let call = item as? [String: Any] else { throw AgentStreamError.invalidResponse }
             let id = call["id"] as? String
@@ -165,10 +165,12 @@ struct AgentStreamingTurn {
                 guard let name = call["name"] as? String, !name.isEmpty,
                       let args = (call["args"] ?? [:]) as? [String: Any] else { throw AgentStreamError.invalidResponse }
                 let bytes = try AgentTurnPolicy.encode(args)
+                guard bytes.count <= 65_536 else { throw AgentStreamError.invalidResponse }
                 return AgentToolInvocation(id: id, name: name, arguments: String(decoding: bytes, as: UTF8.self))
             }
             guard let id, let function = call["function"] as? [String: String],
-                  let name = function["name"], !name.isEmpty, let arguments = function["arguments"] else {
+                  let name = function["name"], !name.isEmpty, let arguments = function["arguments"],
+                  arguments.utf8.count <= 65_536 else {
                 throw AgentStreamError.invalidResponse
             }
             return AgentToolInvocation(id: id, name: name, arguments: arguments)

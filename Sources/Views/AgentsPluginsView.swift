@@ -59,7 +59,7 @@ struct AgentsPluginsView: View {
         .sheet(isPresented: $showNewAgentSheet) {
             NewAgentSheet { profile in
                 container.upsertAgent(profile)
-                container.selectedAgentID = profile.id
+                container.activateAgent(profile.id)
             }
         }
         .sheet(isPresented: $showNewPluginSheet) {
@@ -226,7 +226,7 @@ struct AgentsPluginsView: View {
                                 .clipShape(Capsule())
                         } else {
                             Button("Activate") {
-                                container.selectedAgentID = agent.id
+                                container.activateAgent(agent.id)
                             }
                             .buttonStyle(.bordered)
                             .tint(appearance.accent)

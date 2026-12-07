@@ -5,8 +5,7 @@ import UIKit
 
 struct AgentConsoleView: View {
     @EnvironmentObject private var container: AppContainer
-    @State private var prompt = ""
-    @State private var attachments: [ImageAttachment] = []
+    @FocusState private var composerFocused: Bool
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFiles = false
     @State private var clearConfirmation = false
@@ -16,6 +15,16 @@ struct AgentConsoleView: View {
     @State private var problem: String?
     @State private var hasCheckpoint = false
     private var appearance = DeckAppearance()
+
+    private var prompt: String {
+        get { container.agentDraft }
+        nonmutating set { container.agentDraft = newValue }
+    }
+
+    private var attachments: [ImageAttachment] {
+        get { container.agentDraftImages }
+        nonmutating set { container.agentDraftImages = newValue }
+    }
 
     private var session: ChatSession? { container.sessions.first { $0.id == container.selectedSessionID } }
     private var activeAgent: AgentProfile {
@@ -313,17 +322,18 @@ struct AgentConsoleView: View {
                     Button("Smart Paste", systemImage: "clipboard") {
                         if UIPasteboard.general.hasImages { pasteImage() }
                         else if let text = UIPasteboard.general.string { prompt += text }
-                    }.keyboardShortcut("v", modifiers: .command)
+                    }
                 } label: {
                     Image(systemName: "plus.circle.fill")
                         .font(.title2)
                         .foregroundStyle(appearance.accent)
-                        .frame(width: 34, height: 34)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Add attachment")
 
-                TextField("Ask \(activeAgent.name) or paste text/image...", text: $prompt, axis: .vertical)
-                    .lineLimit(1...6)
+                TextField("Ask \(activeAgent.name) or paste text/image...", text: $container.agentDraft, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($composerFocused)
                     .padding(.vertical, 6)
 
                 Button {
@@ -331,7 +341,7 @@ struct AgentConsoleView: View {
                 } label: {
                     Image(systemName: "arrow.up")
                         .font(.subheadline.weight(.bold))
-                        .frame(width: 34, height: 34)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(activeAgent.id == "agy" ? appearance.info : appearance.accent)
@@ -347,10 +357,7 @@ struct AgentConsoleView: View {
     }
 
     private func switchAgent(_ agent: AgentProfile) {
-        container.selectedAgentID = agent.id
-        if session?.agentID != agent.id {
-            _ = container.createSession(for: agent.id)
-        }
+        container.activateAgent(agent.id)
     }
 
     private func importPhotos(_ selection: [PhotosPickerItem]) {
@@ -377,9 +384,11 @@ struct AgentConsoleView: View {
     }
 
     private func refreshCheckpoint() {
-        hasCheckpoint = session.map {
-            container.workspace.loadJSON(AgentCheckpoint.self, fileName: container.checkpointFile(for: $0.id)) != nil
-        } ?? false
+        guard let session, let saved = container.workspace.loadJSON(
+            AgentCheckpoint.self, fileName: container.checkpointFile(for: session.id)
+        ) else { hasCheckpoint = false; return }
+        hasCheckpoint = !container.hasCompletedTurn(user: saved.user.id, session: session.id)
+
     }
 
     private func discardCheckpoint() {
@@ -392,7 +401,10 @@ struct AgentConsoleView: View {
     }
 
     private func send(resume: Bool) {
-        guard !running, let session else { return }
+        guard !running, let session, !container.biometrics.isLocked else { return }
+        guard resume || (!hasCheckpoint && (!prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty))
+        else { return }
+        composerFocused = false
         let agent = container.agent(withID: session.agentID) ?? container.activeAgent
         let provider = container.provider(for: agent)
         let file = container.checkpointFile(for: session.id)
@@ -400,6 +412,7 @@ struct AgentConsoleView: View {
         if resume {
             guard let saved = container.workspace.loadJSON(AgentCheckpoint.self, fileName: file) else { return }
             message = saved.user
+            guard !container.hasCompletedTurn(user: message.id, session: session.id) else { refreshCheckpoint(); return }
             if !session.messages.contains(where: { $0.id == message.id }) { container.appendMessage(message, to: session.id) }
         } else {
             var user = ChatMessage(role: .user, content: prompt.trimmingCharacters(in: .whitespacesAndNewlines))

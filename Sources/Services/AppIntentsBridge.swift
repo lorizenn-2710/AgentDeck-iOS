@@ -23,6 +23,7 @@ struct RunTerminalCommandIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        guard !AppContainer.shared.biometrics.isLocked else { return .result(value: "Unlock AgentDeck first.") }
         let output = await AppContainer.shared.shell.runCommandLine(command, echoToTerminal: true)
         return .result(value: output.isEmpty ? "Done" : output)
     }
@@ -39,6 +40,7 @@ struct AskAgentIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let container = AppContainer.shared
+        guard !container.biometrics.isLocked else { return .result(value: "Unlock AgentDeck first.") }
         let agent = container.activeAgent
         let provider = container.provider(for: agent)
         let result = await container.agentRuntime.runTurn(

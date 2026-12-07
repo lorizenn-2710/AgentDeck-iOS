@@ -11,10 +11,21 @@ case "$PLATFORM_NAME" in
 esac
 
 mkdir -p "$stdlib" "$frameworks"
+# Remove generated modules dropped by a dependency or architecture change in an incremental build.
+shopt -s nullglob
+for marker in "$stdlib/lib-dynload/"*.fwork; do
+  marker_file="${marker##*/}"
+  module="${marker_file%%.*}"
+  [[ "$module" =~ ^[A-Za-z0-9_]+$ ]] || continue
+  target="$frameworks/$module.framework"
+  if [[ -f "$target/$module.origin" ]] && [[ "$(cat "$target/$module.origin")" == "python-stdlib/lib-dynload/$marker_file" ]]; then
+    rm -r -- "$target"
+  fi
+done
 rsync -a --delete "$xc/lib/python3.13/" "$stdlib/"
 arch_list="${ARCHS:?Xcode did not supply ARCHS}"
 read -r -a archs <<< "$arch_list"
-first="${archs[0]}"
+first="${archs[0]:?Missing architecture}"
 cp "$xc/$slice/lib-$first/python3.13/"_sysconfigdata*.py "$stdlib/"
 for arch in "${archs[@]:1}"; do
   cp "$xc/$slice/lib-$arch/python3.13/"_sysconfigdata*.py "$stdlib/"
@@ -22,7 +33,9 @@ done
 
 modules="$xc/$slice/lib-$first/python3.13/lib-dynload"
 mkdir -p "$stdlib/lib-dynload"
-for original in "$modules/"*.so; do
+originals=("$modules/"*.so)
+(( ${#originals[@]} > 0 )) || { echo "No CPython extension modules in $modules" >&2; exit 1; }
+for original in "${originals[@]}"; do
   file="${original##*/}"
   module="${file%%.*}"
   framework="$frameworks/$module.framework"

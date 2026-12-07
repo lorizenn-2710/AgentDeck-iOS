@@ -92,19 +92,25 @@ final class PythonRuntimeService {
     }
 
     func pipInstall(specs: [String], workingDir: URL? = nil) async -> (output: String, succeeded: Bool) {
-        guard !specs.isEmpty else { return ("Usage: pip install <requirements> or pip install -r <file>", false) }
+        let result = await pipInstallResult(specs: specs, workingDir: workingDir)
+        return (result.combinedOutput, result.exitCode == 0)
+    }
+
+    func pipInstallResult(specs: [String], workingDir: URL? = nil) async -> PythonRunResult {
+        guard !specs.isEmpty else {
+            return PythonRunResult(stdout: "", stderr: "Usage: pip install <requirements> or pip install -r <file>", exitCode: 2)
+        }
         return await runPackageManager("install", args: specs, workingDir: workingDir)
     }
 
-    private func runPackageManager(_ action: String, args: [String], workingDir: URL? = nil) async -> (output: String, succeeded: Bool) {
+    private func runPackageManager(_ action: String, args: [String], workingDir: URL? = nil) async -> PythonRunResult {
         guard let program = Bundle.main.url(forResource: "agentdeck_packages", withExtension: "py") else {
-            return ("Package manager resource is missing.", false)
+            return PythonRunResult(stdout: "", stderr: "Package manager resource is missing.", exitCode: 127)
         }
-        let result = await execute(
+        return await execute(
             mode: "file", payload: program.path, workingDir: workingDir ?? workspace.filesRootURL,
             argv: [program.path, action, workspace.filesRootURL.path, sitePackagesURL.path] + args, timeout: 180
         )
-        return (result.combinedOutput, result.exitCode == 0)
     }
 
     func pipList() -> [(name: String, version: String)] {
@@ -152,7 +158,8 @@ final class PythonRuntimeService {
     }
 
     func pipUninstall(_ packageName: String) async -> (output: String, succeeded: Bool) {
-        await runPackageManager("uninstall", args: [packageName])
+        let result = await runPackageManager("uninstall", args: [packageName])
+        return (result.combinedOutput, result.exitCode == 0)
     }
 
     private func normalizePkgName(_ name: String) -> String {

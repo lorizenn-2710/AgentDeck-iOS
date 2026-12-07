@@ -91,6 +91,23 @@ final class WebDevServerService: ObservableObject {
         }
     }
 
+    func startAndWait(relativeDir: String, port: UInt16) async -> (String, Bool) {
+        guard start(relativeDir: relativeDir, port: port) else { return (statusMessage, false) }
+        let token = generation
+        do {
+            for _ in 0..<100 {
+                try Task.checkCancellation()
+                if generation != token || !isStarting { return (statusMessage, generation == token && isRunning) }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            if generation == token { stop() }
+            return ("The listener did not become ready within five seconds.", false)
+        } catch {
+            if generation == token { stop() }
+            return ("Web server startup cancelled.", false)
+        }
+    }
+
     func stop() {
         let wasRunning = isRunning
         generation = UUID()
@@ -351,8 +368,8 @@ private final class StaticHTTPServer: @unchecked Sendable {
         defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0 else { respond(id, code: 404, headOnly: head, request: request); return }
-        switch info.st_mode & S_IFMT {
-        case S_IFDIR:
+        switch UInt32(info.st_mode) & UInt32(S_IFMT) {
+        case UInt32(S_IFDIR):
             if !request.hasTrailingSlash {
                 respond(id, code: 301, location: request.encodedPath + "/", headOnly: head, request: request)
                 return
@@ -364,7 +381,7 @@ private final class StaticHTTPServer: @unchecked Sendable {
                 let body = Data(directoryListing(fd: fd, request: request).utf8)
                 respond(id, code: 200, mime: "text/html; charset=utf-8", body: body, headOnly: head, request: request)
             }
-        case S_IFREG:
+        case UInt32(S_IFREG):
             let ext = request.segments.last.map { ($0 as NSString).pathExtension.lowercased() } ?? ""
             serveFile(id, fd: fd, extension: ext, request: request)
         default: respond(id, code: 404, headOnly: head, request: request)
@@ -374,7 +391,7 @@ private final class StaticHTTPServer: @unchecked Sendable {
     private func serveFile(_ id: UUID, fd: Int32, extension ext: String, request: HTTPStaticRequest) {
         let head = request.method == "HEAD"
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else {
+        guard fstat(fd, &info) == 0, UInt32(info.st_mode) & UInt32(S_IFMT) == UInt32(S_IFREG), info.st_size >= 0 else {
             respond(id, code: 404, headOnly: head, request: request)
             return
         }
@@ -432,9 +449,9 @@ private final class StaticHTTPServer: @unchecked Sendable {
             guard let name, !name.hasPrefix(".") else { continue }
             var info = stat()
             guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
-            let kind = info.st_mode & S_IFMT
-            guard kind == S_IFDIR || kind == S_IFREG else { continue }
-            let suffix = kind == S_IFDIR ? "/" : ""
+            let kind = UInt32(info.st_mode) & UInt32(S_IFMT)
+            guard kind == UInt32(S_IFDIR) || kind == UInt32(S_IFREG) else { continue }
+            let suffix = kind == UInt32(S_IFDIR) ? "/" : ""
             rows.append("<li><a href=\"./\(HTTPStaticRequest.encodeSegment(name))\(suffix)\">\(escaped(name))\(suffix)</a></li>")
         }
         return "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Index</title><h1>\(escaped(request.path))</h1><ul>\(rows.sorted().joined())</ul>"

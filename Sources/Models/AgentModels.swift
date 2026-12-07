@@ -92,6 +92,7 @@ struct AgentProfile: Codable, Identifiable, Equatable {
         "list_files", "glob_files", "grep_search",
         "read_file", "write_file", "edit_file", "delete_file",
         "http_request", "kv_get", "kv_set",
+        "web_server", "inspect_file", "audio_transcribe", "ocr_image", "web_pkg_install",
         "device_status", "camera_status", "start_blackout_recording", "stop_recording", "list_recordings"
     ]
 

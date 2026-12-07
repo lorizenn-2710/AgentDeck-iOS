@@ -13,6 +13,8 @@ final class ToolRegistry {
     private let pythonRuntime: PythonRuntimeService
     private let jsRuntime: JavaScriptPluginRuntime
     private let camera: BlackoutCameraService
+    private let webServer: WebDevServerService
+    private let audio: AudioRecorderService
     private let audit: AuditLogger
     private let approval: AgentApproval
     private let pluginsProvider: () -> [JSToolPlugin]
@@ -23,6 +25,8 @@ final class ToolRegistry {
         pythonRuntime: PythonRuntimeService,
         jsRuntime: JavaScriptPluginRuntime,
         camera: BlackoutCameraService,
+        webServer: WebDevServerService,
+        audio: AudioRecorderService,
         audit: AuditLogger,
         approval: AgentApproval,
         pluginsProvider: @escaping () -> [JSToolPlugin],
@@ -32,6 +36,8 @@ final class ToolRegistry {
         self.pythonRuntime = pythonRuntime
         self.jsRuntime = jsRuntime
         self.camera = camera
+        self.webServer = webServer
+        self.audio = audio
         self.audit = audit
         self.approval = approval
         self.pluginsProvider = pluginsProvider
@@ -42,7 +48,7 @@ final class ToolRegistry {
         var defs: [ToolDefinition] = [
             ToolDefinition(
                 name: "sh",
-                description: "Execute a Termux-style sandbox shell command (supports pipes |, >, >>, &&, python3, pip, git, web serve/new, web-pkg install, rec start/stop/list, inspect, curl, grep, sed, diff, zip, pkg, cam, node/js).",
+                description: "Execute a Termux-style sandbox shell command (supports pipes |, >, >>, &&, python3, pip, git, grep, sed, diff, zip, pkg, cam, node/js).",
                 parametersSchema: [
                     "type": "object",
                     "properties": [
@@ -204,6 +210,65 @@ final class ToolRegistry {
                 ]
             ),
             ToolDefinition(
+                name: "web_server",
+                description: "Read status, start a loopback-only static server, or stop it. Starting or stopping requires approval.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "description": "status, start or stop"],
+                        "path": ["type": "string", "description": "Relative workspace directory. Empty uses Workspace."],
+                        "port": ["type": "integer", "description": "Loopback port. Default 8080."]
+                    ],
+                    "required": ["action"]
+                ]
+            ),
+            ToolDefinition(
+                name: "inspect_file",
+                description: "Inspect a regular workspace file for SHA-256, Mach-O metadata, plist format or SQLite tables.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "path": ["type": "string", "description": "Relative workspace file"]
+                    ],
+                    "required": ["path"]
+                ]
+            ),
+            ToolDefinition(
+                name: "audio_transcribe",
+                description: "Transcribe an Audio Studio clip on-device after approval. The result will be shared with the selected AI provider.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "clip": ["type": "string", "description": "Exact Audio Studio filename from the user"],
+                        "locale": ["type": "string", "description": "vi-VN or en-US. Default vi-VN."]
+                    ],
+                    "required": ["clip"]
+                ]
+            ),
+            ToolDefinition(
+                name: "ocr_image",
+                description: "Read a workspace image using offline Vision after approval.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "path": ["type": "string", "description": "Relative workspace image file"]
+                    ],
+                    "required": ["path"]
+                ]
+            ),
+            ToolDefinition(
+                name: "web_pkg_install",
+                description: "Download a jsDelivr npm asset to the workspace after approval.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "package": ["type": "string", "description": "npm package, version and optional asset path. No URLs."],
+                        "path": ["type": "string", "description": "Workspace destination directory. Defaults to vendor."]
+                    ],
+                    "required": ["package"]
+                ]
+            ),
+            ToolDefinition(
                 name: "device_status",
                 description: "Return iOS version, Python version, battery level, available storage, and workspace stats.",
                 parametersSchema: ["type": "object", "properties": [:]]
@@ -303,7 +368,7 @@ final class ToolRegistry {
     func execute(name: String, argumentsJSON: String, allowedNames: Set<String>) async -> ToolCallRecord {
         func rejected(_ message: String) -> ToolCallRecord {
             ToolCallRecord(id: UUID().uuidString, name: name, argumentsJSON: argumentsJSON,
-                           output: message, succeeded: false, durationMs: 0)
+                           output: AgentTurnPolicy.diagnostic(message, succeeded: false), succeeded: false, durationMs: 0)
         }
         guard !Task.isCancelled else { return rejected("Cancelled.") }
         guard allToolDefinitions(allowedNames: allowedNames).contains(where: { $0.name == name }) else {
@@ -311,6 +376,25 @@ final class ToolRegistry {
         }
         guard let args = parseArgs(argumentsJSON) else { return rejected("Tool arguments must be a JSON object.") }
         let path = args["path"] as? String ?? ""
+        let webAction = args["action"] as? String ?? "status"
+        if name == "web_server" {
+            guard ["status", "start", "stop"].contains(webAction),
+                  Set(args.keys).isSubset(of: Set(["action", "path", "port"])) else {
+                return rejected("Use status, start, or stop. The agent server binds only to loopback.")
+            }
+            if args["port"] != nil {
+                guard let port = args["port"] as? Int, (1...65_535).contains(port) else {
+                    return rejected("Invalid server port.")
+                }
+            }
+        }
+        if name == "web_pkg_install" {
+            guard let spec = args["package"] as? String, WebPackageInstaller.source(for: spec) != nil else {
+                return rejected("Use an npm package spec from cdn.jsdelivr.net.")
+            }
+        }
+        let httpsURL = name == "http_request" ? BoundedHTTP.url(args["url"] as? String ?? "", schemes: ["https"]) : nil
+        if name == "http_request", httpsURL == nil { return rejected("A valid HTTPS URL is required.") }
         var diff: String?
         var previous: String?
         var patched: String?
@@ -330,25 +414,33 @@ final class ToolRegistry {
             } catch { return rejected(error.localizedDescription) }
         }
         let existingFile = (try? workspace.resolveWorkspacePath(path)).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-        let isCamera = ["start_blackout_recording", "stop_recording"].contains(name)
-        let networkWrite = name == "http_request" && !["GET", "HEAD"].contains((args["method"] as? String ?? "GET").uppercased())
         let plugin = pluginsProvider().contains { $0.name == name }
-        let risky = networkWrite || isCamera || plugin ||
-            ["delete_file", "edit_file", "sh", "run_python", "eval_js", "pip_install", "kv_set"].contains(name) ||
-            (name == "write_file" && existingFile)
+        let alwaysAsk = plugin || [
+            "start_blackout_recording", "stop_recording", "http_request", "audio_transcribe", "ocr_image",
+            "web_pkg_install", "sh", "run_python", "eval_js", "pip_install"
+        ].contains(name) || (name == "web_server" && webAction != "status")
+        let risky = alwaysAsk || ["delete_file", "edit_file", "kv_set"].contains(name) || (name == "write_file" && existingFile)
         if risky {
-            guard await approval.authorize(title: name, detail: diff ?? argumentsJSON, always: isCamera),
+            var detail = diff ?? argumentsJSON
+            if name == "web_pkg_install" { detail = "Source: https://cdn.jsdelivr.net/npm/\n" + detail }
+            if name == "web_server" { detail = "Start is restricted to 127.0.0.1.\n" + detail }
+            if name == "audio_transcribe" || name == "ocr_image" {
+                detail = "Recognition runs on-device. The resulting text is sent back to the selected agent provider.\n" + detail
+            }
+            guard await approval.authorize(title: name, detail: detail, always: alwaysAsk),
                   !Task.isCancelled else { return rejected("Action declined or cancelled.") }
         }
         let start = Date()
         var output = ""
         var succeeded = true
+        var exitCode: Int?
 
         switch name {
         case "sh":
             let cmd = args["command"] as? String ?? ""
             if let exec = shellExecutor {
                 (output, succeeded) = await exec(cmd)
+                exitCode = succeeded ? 0 : 1
             } else {
                 output = "Shell bridge unavailable."
                 succeeded = false
@@ -364,7 +456,8 @@ final class ToolRegistry {
                 do {
                     let url = try workspace.resolveWorkspacePath(filePath)
                     let res = await pythonRuntime.runScriptFile(url, workingDir: workspace.filesRootURL, argv: [filePath] + extraArgs)
-                    output = "exit_code=\(res.exitCode)\n\(res.combinedOutput)"
+                    exitCode = res.exitCode
+                    output = res.combinedOutput
                     succeeded = (res.exitCode == 0)
                 } catch {
                     output = "Error: \(error.localizedDescription)"
@@ -372,7 +465,8 @@ final class ToolRegistry {
                 }
             } else if !inlineCode.isEmpty {
                 let res = await pythonRuntime.runCode(inlineCode, workingDir: workspace.filesRootURL, argv: ["python3"] + extraArgs)
-                output = "exit_code=\(res.exitCode)\n\(res.combinedOutput)"
+                exitCode = res.exitCode
+                output = res.combinedOutput
                 succeeded = (res.exitCode == 0)
             } else {
                 output = "Error: provide either 'code' or 'file'."
@@ -381,9 +475,10 @@ final class ToolRegistry {
 
         case "pip_install":
             let pkg = args["package"] as? String ?? ""
-            let res = await pythonRuntime.pipInstall(specs: [pkg])
-            output = res.output
-            succeeded = res.succeeded
+            let res = await pythonRuntime.pipInstallResult(specs: [pkg])
+            output = res.combinedOutput
+            exitCode = res.exitCode
+            succeeded = res.exitCode == 0
 
         case "list_files":
             let dir = args["dir"] as? String ?? ""
@@ -497,10 +592,10 @@ final class ToolRegistry {
             output = "Saved key '\(key)'"
 
         case "http_request":
-            let urlStr = args["url"] as? String ?? ""
+            guard let httpsURL else { return rejected("Invalid HTTPS URL.") }
             let method = (args["method"] as? String ?? "GET").uppercased()
             let body = args["body"] as? String
-            let result = await performHTTP(urlString: urlStr, method: method, body: body)
+            let result = await performHTTP(url: httpsURL, method: method, body: body)
             output = result.output
             succeeded = result.succeeded
 
@@ -516,6 +611,55 @@ final class ToolRegistry {
                 if !res.output.isEmpty { parts.append(res.output) }
                 output = parts.isEmpty ? "(undefined)" : parts.joined(separator: "\n")
             }
+
+        case "web_server":
+            switch webAction {
+            case "start":
+                let port = UInt16(exactly: args["port"] as? Int ?? 8_080) ?? 8_080
+                (output, succeeded) = await webServer.startAndWait(relativeDir: path, port: port)
+            case "stop":
+                webServer.stop()
+                output = webServer.statusMessage
+            default:
+                output = webServer.statusMessage
+            }
+
+        case "inspect_file":
+            guard !path.isEmpty else { return rejected("Provide a workspace file path.") }
+            do {
+                let url = try workspace.resolveWorkspacePath(path)
+                output = try await FileInspectorService.summary(url: url, path: path)
+            } catch { return rejected(error.localizedDescription) }
+
+        case "audio_transcribe":
+            let locale = args["locale"] as? String ?? "vi-VN"
+            guard ["vi-VN", "en-US"].contains(locale), let name = args["clip"] as? String else {
+                return rejected("Provide one exact clip filename and a supported locale.")
+            }
+            audio.refreshClips()
+            guard let clip = audio.clips.first(where: { $0.fileName == name }) else {
+                return rejected("Audio Studio clip not found.")
+            }
+            do {
+                output = try await audio.transcribe(clip, localeIdentifier: locale)
+            } catch { return rejected(error.localizedDescription) }
+
+        case "ocr_image":
+            do {
+                let url = try workspace.resolveWorkspacePath(path)
+                try WorkspaceStore.requireRegularFile(url)
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                let data = try handle.read(upToCount: 30_000_001) ?? Data()
+                let image = try VisionOCRService.thumbnail(from: data)
+                let text = try await VisionOCRService.recognizeText(in: image)
+                output = text.isEmpty ? "(No text detected)" : text
+            } catch { return rejected(error.localizedDescription) }
+
+        case "web_pkg_install":
+            do {
+                output = try await WebPackageInstaller.install(spec: args["package"] as? String ?? "", directory: path, workspace: workspace)
+            } catch { return rejected(error.localizedDescription) }
 
         case "device_status":
             output = buildDeviceStatusJSON()
@@ -560,7 +704,7 @@ final class ToolRegistry {
         }
 
         let elapsed = Int(Date().timeIntervalSince(start) * 1000)
-        let clipped = output.count > 8000 ? String(output.prefix(8000)) + "\n...[truncated]" : output
+        let clipped = AgentTurnPolicy.diagnostic(output, succeeded: succeeded, exitCode: exitCode)
         audit.log(.tool, "Tool \(name) (\(elapsed)ms)", isError: !succeeded)
 
         return ToolCallRecord(
@@ -598,9 +742,10 @@ final class ToolRegistry {
         return obj
     }
 
-    private func performHTTP(urlString: String, method: String, body: String?) async -> (output: String, succeeded: Bool) {
-        guard let url = URL(string: urlString), url.scheme == "https", url.host != nil else {
-            return ("Invalid URL: \(urlString)", false)
+    private func performHTTP(url: URL, method: String, body: String?) async -> (output: String, succeeded: Bool) {
+        guard ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].contains(method),
+              (body?.utf8.count ?? 0) <= 262_144 else {
+            return ("Invalid method or body exceeds 256 KiB.", false)
         }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = method
@@ -609,10 +754,10 @@ final class ToolRegistry {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         do {
-            let (data, response) = try await URLSession.shared.data(for: request, delegate: PrivateHTTPSessionDelegate())
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let (data, response) = try await BoundedHTTP.load(request, limit: 262_144)
+            let code = response.statusCode
             let text = String(data: data, encoding: .utf8) ?? "<binary \(data.count) bytes>"
-            return ("HTTP \(code)\n\(text)", (200...399).contains(code))
+            return ("HTTP \(code)\n\(text)", (200...299).contains(code))
         } catch {
             return ("HTTP Error: \(error.localizedDescription)", false)
         }

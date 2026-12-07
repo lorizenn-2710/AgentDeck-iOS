@@ -5,7 +5,15 @@ swift_executable="${AGENTDECK_SWIFTC:-swiftc}"
 swift_files=()
 while IFS= read -r -d '' file; do swift_files+=("$file"); done < <(find Sources -name '*.swift' -print0)
 "$swift_executable" -frontend -parse "${swift_files[@]}"
-"$swift_executable" -typecheck Sources/Services/{AgentStreaming,ShellSyntax,WorkspaceStore}.swift Sources/Models/{AgentModels,SystemModels}.swift
+portable=(Sources/Services/{AgentStreaming,AgentTurnPolicy,HTTPStaticRequest,MachOInspector,ShellSyntax,WorkspaceStore,WebPackageInstaller}.swift)
+swift_flags=(-swift-version 5)
+if [[ "$(uname -s)" == Darwin ]]; then
+  portable+=(Sources/Services/{BoundedHTTP,SQLiteInspector}.swift)
+elif [[ -n "${AGENTDECK_SQLITE_MODULE:-}" ]]; then
+  portable+=(Sources/Services/SQLiteInspector.swift)
+  swift_flags+=(-I "$AGENTDECK_SQLITE_MODULE" -L "$AGENTDECK_SQLITE_MODULE")
+fi
+"$swift_executable" "${swift_flags[@]}" -typecheck "${portable[@]}" Sources/Models/{AgentModels,SystemModels}.swift
 printf 'Swift parser: %d files. Portable Foundation core typechecked.\n' "${#swift_files[@]}"
 
 for script in scripts/*.sh; do bash -n "$script"; done
@@ -31,6 +39,6 @@ fi
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-"$swift_executable" Sources/Services/{ShellSyntax,AgentStreaming}.swift Sources/Models/AgentModels.swift \
+"$swift_executable" "${swift_flags[@]}" "${portable[@]}" Sources/Models/{AgentModels,SystemModels}.swift \
   scripts/verify_protocols.swift -o "$scratch/verify_protocols"
 "$scratch/verify_protocols"

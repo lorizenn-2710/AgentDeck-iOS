@@ -16,7 +16,8 @@ enum WorkspaceError: LocalizedError {
     }
 }
 
-final class WorkspaceStore {
+// JSON codecs are used only on queue; URLs are immutable and file operations use Foundation's thread-safe FileManager.
+final class WorkspaceStore: @unchecked Sendable {
     let rootURL: URL
     let filesRootURL: URL
     let recordingsURL: URL
@@ -29,7 +30,7 @@ final class WorkspaceStore {
     private let queue = DispatchQueue(label: "com.astrix.agentdeck.workspace", qos: .userInitiated)
 
     init() {
-        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first!.resolvingSymlinksInPath()
         self.rootURL = docs.appendingPathComponent("AgentDeck", isDirectory: true)
         self.filesRootURL = rootURL.appendingPathComponent("Workspace", isDirectory: true)
         self.recordingsURL = rootURL.appendingPathComponent("Recordings", isDirectory: true)
@@ -79,9 +80,12 @@ final class WorkspaceStore {
 
     func resolveWorkspacePath(_ relativePath: String) throws -> URL {
         let cleaned = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.utf8.contains(0) else { throw WorkspaceError.invalidPath }
         let candidate = cleaned.isEmpty
             ? filesRootURL
             : filesRootURL.appendingPathComponent(cleaned)
+        guard (try? fm.destinationOfSymbolicLink(atPath: rootURL.path)) == nil,
+              (try? fm.destinationOfSymbolicLink(atPath: filesRootURL.path)) == nil else { throw WorkspaceError.invalidPath }
         let standardizedRoot = filesRootURL.standardizedFileURL.path
         let standardizedTarget = candidate.standardizedFileURL.path
         guard standardizedTarget == standardizedRoot || standardizedTarget.hasPrefix(standardizedRoot + "/") else {
@@ -103,6 +107,13 @@ final class WorkspaceStore {
             throw WorkspaceError.invalidPath
         }
         return candidate.standardizedFileURL
+    }
+
+    static func requireRegularFile(_ url: URL) throws {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard url.isFileURL, values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw WorkspaceError.invalidPath
+        }
     }
 
     func listFiles(in relativeDir: String = "") throws -> [WorkspaceFileItem] {

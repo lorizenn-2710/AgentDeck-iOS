@@ -5,10 +5,12 @@ struct AudioStudioView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var audio: AudioRecorderService
     @State private var locale = "vi-VN"
+    @State private var transcription: Task<Void, Never>?
     private var appearance = DeckAppearance()
 
     var body: some View {
-        VStack(spacing: 0) {
+        List {
+            Section {
             // Live Recorder Deck
             VStack(spacing: 14) {
                 HStack {
@@ -19,7 +21,6 @@ struct AudioStudioView: View {
                         Text(audio.statusMessage)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
                     }
                     Spacer()
                     Picker("STT", selection: $locale) {
@@ -31,7 +32,7 @@ struct AudioStudioView: View {
                 }
 
                 Text(formatDuration(audio.elapsed))
-                    .font(.system(size: 38, weight: .semibold, design: .monospaced))
+                    .font(.largeTitle.monospaced().weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(audio.isRecording ? appearance.danger : appearance.text)
 
@@ -76,8 +77,7 @@ struct AudioStudioView: View {
                             .font(.caption2.weight(.semibold))
                         Button("Send to Agent") {
                             let text = "Summarize and extract action items from this audio transcript:\n\n\(audio.lastTranscript)"
-                            UIPasteboard.general.string = text
-                            container.selectedTab = 1
+                            container.addToAgentDraft(text)
                         }
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(appearance.accent)
@@ -96,8 +96,9 @@ struct AudioStudioView: View {
                 .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
             }
 
-            // Clips List
-            List {
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(appearance.panel)
                 Section("Saved Audio Clips (\(audio.clips.count))") {
                     if audio.clips.isEmpty {
                         Text("No recordings yet. Background audio recording continues even after locking your iPhone.")
@@ -126,13 +127,16 @@ struct AudioStudioView: View {
                                 }
                                 Spacer()
                                 Button {
-                                    Task { _ = await audio.transcribe(clip, localeIdentifier: locale) }
+                                    transcription = Task {
+                                        _ = try? await audio.transcribe(clip, localeIdentifier: locale)
+                                        if !Task.isCancelled { transcription = nil }
+                                    }
                                 } label: {
                                     Image(systemName: "text.bubble")
                                         .foregroundStyle(appearance.info)
                                 }
                                 .buttonStyle(.borderless)
-                                .disabled(audio.isTranscribing)
+                                .disabled(transcription != nil || audio.isTranscribing)
                                 .accessibilityLabel("Transcribe audio")
 
                                 ShareLink(item: clip.url) {
@@ -148,13 +152,17 @@ struct AudioStudioView: View {
                         }
                     }
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .background(appearance.background)
         }
+        .scrollContentBackground(.hidden)
+        .background(appearance.background)
         .navigationTitle("Audio Studio")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { audio.refreshClips() }
+        .onDisappear {
+            transcription?.cancel()
+            transcription = nil
+            audio.stopPlayback()
+        }
     }
 
     private func formatDuration(_ t: TimeInterval) -> String {

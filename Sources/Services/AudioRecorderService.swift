@@ -150,7 +150,7 @@ final class AudioRecorderService: NSObject, ObservableObject {
             return
         }
         do {
-            try FileInspectorService.requireRegularFile(clip.url)
+            try WorkspaceStore.requireRegularFile(clip.url)
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
             let p = try AVAudioPlayer(contentsOf: clip.url)
@@ -187,7 +187,7 @@ final class AudioRecorderService: NSObject, ObservableObject {
 
     func transcribe(_ clip: AudioClipItem, localeIdentifier: String = "vi-VN") async throws -> String {
         guard !isTranscribing else { throw AudioError.busy }
-        try FileInspectorService.requireRegularFile(clip.url)
+        try WorkspaceStore.requireRegularFile(clip.url)
         isTranscribing = true
         statusMessage = "Transcribing \(clip.fileName)…"
         defer { isTranscribing = false }
@@ -281,7 +281,7 @@ final class AudioRecorderService: NSObject, ObservableObject {
 
         let audioURLs = urls.filter {
             ["m4a", "wav", "mp3", "aac"].contains($0.pathExtension.lowercased())
-                && (try? FileInspectorService.requireRegularFile($0)) != nil
+                && (try? WorkspaceStore.requireRegularFile($0)) != nil
         }
         let oldDurations = Dictionary(uniqueKeysWithValues: clips.map { ($0.url, $0.durationSeconds) })
         clips = audioURLs.map { url in

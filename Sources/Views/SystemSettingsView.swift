@@ -1,8 +1,10 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 
 struct SystemSettingsView: View {
     @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var biometrics: BiometricLockService
     private var appearance = DeckAppearance()
     @State private var editingProvider: ProviderConfig?
     @State private var apiKeyInput = ""
@@ -65,9 +67,15 @@ struct SystemSettingsView: View {
                     NavigationLink("Extra Keys") { ExtraKeySettings() }
                     NavigationLink("Remote Host") { RemoteBridgeSettings() }
                     Toggle("Face ID / Passcode Lock", isOn: Binding(
-                        get: { container.biometrics.isEnabled },
-                        set: { container.biometrics.isEnabled = $0 }
+                        get: { biometrics.isEnabled },
+                        set: { enabled in
+                            if enabled { Task { await biometrics.enable() } }
+                            else { biometrics.isEnabled = false }
+                        }
                     ))
+                    if let error = biometrics.lastError, !biometrics.isEnabled {
+                        Text(error).font(.footnote).foregroundStyle(appearance.danger)
+                    }
                     Picker("Approval policy", selection: $approvalPolicy) {
                         ForEach(ApprovalPolicy.allCases) { policy in Text(policy.rawValue).tag(policy) }
                     }

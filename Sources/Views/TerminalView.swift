@@ -52,7 +52,7 @@ struct TerminalView: View {
                         Divider()
                         Button("Paste Text", systemImage: "doc.on.clipboard") { pasteText() }
                         Button("Paste Image for AI", systemImage: "photo.on.rectangle.angled") { pasteImage() }
-                        Button("Smart Paste", systemImage: "clipboard") { pasteClipboard() }.keyboardShortcut("v", modifiers: .command)
+                        Button("Smart Paste", systemImage: "clipboard") { pasteClipboard() }
                         Divider()
                         Button("Command Reference", systemImage: "book") { submit("help") }
                         Button("System Info", systemImage: "info.circle") { submit("sysinfo") }
@@ -194,7 +194,7 @@ struct TerminalView: View {
             .font(.caption.monospaced().weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
-            .frame(minHeight: 30)
+            .frame(minHeight: 44)
             .background(appearance.panel, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(tint.opacity(0.22), lineWidth: 0.75))
     }
@@ -225,7 +225,7 @@ struct TerminalView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Paste text or image")
 
@@ -246,7 +246,7 @@ struct TerminalView: View {
                 } label: {
                     Image(systemName: "return")
                         .font(.subheadline.weight(.bold))
-                        .frame(width: 34, height: 34)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(shell.replMode == .agy ? appearance.info : appearance.accent)

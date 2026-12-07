@@ -19,10 +19,12 @@ struct ApprovalRequest: Identifiable {
 final class AgentApproval: ObservableObject {
     @Published private(set) var request: ApprovalRequest?
     private var pending: CheckedContinuation<Bool, Never>?
+    var canAuthorize: () -> Bool = { true }
 
     func authorize(title: String, detail: String, always: Bool = false) async -> Bool {
+        guard !Task.isCancelled, canAuthorize() else { return false }
         if !always && UserDefaults.standard.string(forKey: "approvalPolicy") == ApprovalPolicy.auto.rawValue { return true }
-        guard !Task.isCancelled, UIApplication.shared.applicationState == .active, pending == nil else { return false }
+        guard UIApplication.shared.applicationState == .active, pending == nil else { return false }
         let prompt = ApprovalRequest(title: title, detail: detail)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in

@@ -17,6 +17,7 @@ struct AgentDeckApp: App {
                 .environmentObject(container.audit)
                 .preferredColorScheme(.dark)
                 .onReceive(NotificationCenter.default.publisher(for: .agentDeckTriggerBlackoutRecord)) { _ in
+                    guard !container.biometrics.isLocked else { return }
                     container.selectedTab = 3
                     container.showCamera = true
                     Task {

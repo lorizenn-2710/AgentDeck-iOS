@@ -7,14 +7,18 @@ struct WorkbenchView: View {
     @EnvironmentObject private var camera: BlackoutCameraService
     private var appearance = DeckAppearance()
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 285 : 140), spacing: 12)]
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Live Telemetry Strip
-                    HStack(spacing: 10) {
+                    let statusLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                    statusLayout {
                         statusChip(
                             title: "Python 3.13",
                             value: "\(container.pythonRuntime.pipList().count) pip",
@@ -126,7 +130,7 @@ struct WorkbenchView: View {
                                 subtitle: "Code · Hex · Plist · SQLite · QuickLook",
                                 icon: "folder.fill",
                                 tint: appearance.warning,
-                                badge: "\(container.workspace.listAllFilesRecursive().count)"
+                                badge: nil
                             )
                         }
                     }
@@ -192,7 +196,7 @@ struct WorkbenchView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)

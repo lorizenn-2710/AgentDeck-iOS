@@ -7,17 +7,42 @@ import sys
 import traceback
 
 
-class Output(io.StringIO):
+class Output(io.TextIOBase):
     limit = 512 * 1024
+    edge = limit // 2
+
+    def __init__(self):
+        super().__init__()
+        self.head = io.StringIO()
+        self.tail = io.StringIO()
+        self.total = 0
+
+    def writable(self):
+        return True
 
     def write(self, text):
-        available = self.limit - self.tell()
-        if available > 0:
-            super().write(text[:available])
-        return len(text)
+        count = len(text)
+        available = self.edge - self.head.tell()
+        self.head.write(text[:available])
+        if count > available:
+            if count - available >= self.edge:
+                self.tail = io.StringIO()
+                self.tail.write(text[-self.edge:])
+            else:
+                self.tail.write(text[available:])
+                if self.tail.tell() > self.limit:
+                    keep = self.tail.getvalue()[-self.edge:]
+                    self.tail = io.StringIO()
+                    self.tail.write(keep)
+        self.total += count
+        return count
 
     def getvalue(self):
-        return super().getvalue() + ('\n[output limit reached]' if self.tell() >= self.limit else '')
+        tail = self.tail.getvalue()
+        if self.total <= self.limit:
+            return self.head.getvalue() + tail
+        omitted = self.total - self.limit
+        return self.head.getvalue() + f'\\n[{omitted} characters omitted]\\n' + tail[-self.edge:]
 
 
 def execute(raw):

@@ -369,7 +369,7 @@ struct SQLiteBrowserView: View {
             }
             .task(id: url) {
                 let fileURL = url
-                let work = Task.detached(priority: .utility) { FileInspectorService.sqliteTables(url: fileURL) }
+                let work = Task.detached(priority: .utility) { SQLiteInspector.tables(url: fileURL) }
                 let loaded = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
                 guard !Task.isCancelled else { return }
                 tables = loaded.rows.compactMap(\.first)
@@ -394,7 +394,7 @@ struct SQLiteBrowserView: View {
         let fileURL = url
         let sql = query
         queryTask = Task {
-            let work = Task.detached(priority: .utility) { FileInspectorService.runSQLiteQuery(url: fileURL, sql: sql) }
+            let work = Task.detached(priority: .utility) { SQLiteInspector.query(url: fileURL, sql: sql) }
             let rows = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
             result = rows

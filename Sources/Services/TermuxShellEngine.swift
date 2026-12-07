@@ -235,7 +235,7 @@ final class TermuxShellEngine: ObservableObject {
 
     func printBanner() {
         lines = [
-            TerminalLine("AgentDeck v2.0 — Termux-Style Dev Environment (iOS 27)"),
+            TerminalLine("AgentDeck v3.0 — Termux-Style Dev Environment (iOS 27)"),
             TerminalLine("Runtimes: CPython 3.13 + pip (PyPI) | JavaScriptCore (node/js) | POSIX Pipes + git"),
             TerminalLine("AI CLIs:  codex (ChatGPT/OpenAI)  |  agy / gemini (Google Gemini Native)"),
             TerminalLine("Quick start: 'help' | 'python3 --version' | 'codex --help' | 'agy --help'"),
@@ -368,7 +368,7 @@ final class TermuxShellEngine: ObservableObject {
             let command = words[0]
             let args = Array(words.dropFirst())
             if agentOrigin && (["remote", "agent", "codex", "agy", "gemini", "cam", "termux-camera",
-                "env", "export", "unset", "alias", "history", "cd", "clear", "curl", "pkg"].contains(command)
+                "env", "export", "unset", "alias", "history", "cd", "clear", "curl", "pkg", "web", "web-pkg", "rec", "inspect"].contains(command)
                 || !Self.commands.contains(command)) {
                 return ("Use the dedicated agent tool or the interactive Terminal for \(command).", false)
             }
@@ -400,7 +400,7 @@ final class TermuxShellEngine: ObservableObject {
         switch command {
         case "help":
             return ("""
-            AgentDeck v2 — Full Termux-Style CLI Reference:
+            AgentDeck v3 — Full Termux-Style CLI Reference:
               AI CLIs:
                 codex [prompt]             ChatGPT/OpenAI coding agent (empty = interactive REPL)
                 codex login <sk-...>       Save OpenAI API key in Keychain
@@ -699,7 +699,7 @@ final class TermuxShellEngine: ObservableObject {
             """
             let wd = (try? ws.resolveWorkspacePath(commandDirectory)) ?? ws.filesRootURL
             let res = await container.pythonRuntime.runCode(code, workingDir: wd, argv: ["zip", outZip, target], env: env)
-            return (res.combinedOutput, res.exitCode == 0)
+            return pythonOutput(res)
 
         case "unzip":
             guard let srcZip = args.first else { return ("usage: unzip <archive.zip> [dest_dir]", false) }
@@ -723,7 +723,7 @@ final class TermuxShellEngine: ObservableObject {
             """
             let wd = (try? ws.resolveWorkspacePath(commandDirectory)) ?? ws.filesRootURL
             let res = await container.pythonRuntime.runCode(code, workingDir: wd, argv: ["unzip", archive, dest], env: env)
-            return (res.combinedOutput, res.exitCode == 0)
+            return pythonOutput(res)
 
         case "find":
             let needle = args.first ?? ""
@@ -830,7 +830,7 @@ final class TermuxShellEngine: ObservableObject {
             let freeGB = Double(ws.availableDiskBytes()) / 1_073_741_824.0
             let pyStatus = container.pythonRuntime.isCompiledIn ? container.pythonRuntime.versionString : "Not linked (build via GitHub Actions)"
             return ("""
-            AgentDeck Version: 2.0.0 (Termux-Style iOS 27 Dev Environment)
+            AgentDeck Version: 3.0.0 (Termux-Style iOS 27 Dev Environment)
             OS: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion) (\(UIDevice.current.model))
             Python Runtime: \(pyStatus)
             pip Packages: \(container.pythonRuntime.pipList().count) installed
@@ -907,7 +907,7 @@ final class TermuxShellEngine: ObservableObject {
             return await runAudioCLI(args: args, container: container)
 
         case "inspect":
-            return runInspectCLI(args: args, container: container)
+            return await runInspectCLI(args: args, container: container)
 
         default:
             if let plugin = container.plugins.first(where: { $0.name == command && $0.isEnabled }) {
@@ -1024,7 +1024,7 @@ final class TermuxShellEngine: ObservableObject {
         }
 
         let prompt = promptParts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty || !attachments.isEmpty else { return ("usage: \(cliName) \"<prompt>\"", false) }
+        guard args == ["resume"] || !prompt.isEmpty || !attachments.isEmpty else { return ("usage: \(cliName) \"<prompt>\"", false) }
 
         let historySnapshot = isCodex ? codexHistory : agyHistory
         let resuming = args == ["resume"]
@@ -1053,7 +1053,7 @@ final class TermuxShellEngine: ObservableObject {
 
         var blocks: [String] = []
         for tc in result.toolRecords {
-            blocks.append("[\(tc.succeeded ? "OK" : "ERR") \(tc.name) \(tc.durationMs)ms] \(tc.output.prefix(500))")
+            blocks.append("[\(tc.succeeded ? "OK" : "ERR") \(tc.name) \(tc.durationMs)ms] \(AgentTurnPolicy.clip(tc.output, bytes: 1_000))")
         }
         blocks.append("[\(cliName)] \(result.assistantMessage.content)")
         return (blocks.joined(separator: "\n\n"), result.complete)
@@ -1067,7 +1067,7 @@ final class TermuxShellEngine: ObservableObject {
 
         if let stdin, args.isEmpty || args.first == "-" {
             let result = await container.pythonRuntime.runCode(stdin, workingDir: wd, argv: ["-"] + Array(args.dropFirst()), env: env)
-            return (result.combinedOutput, result.exitCode == 0)
+            return pythonOutput(result)
         }
         if args.isEmpty || args[0] == "-V" || args[0] == "--version" {
             let ver = container.pythonRuntime.versionString
@@ -1077,13 +1077,13 @@ final class TermuxShellEngine: ObservableObject {
             let code = args.dropFirst().first ?? ""
             guard !code.isEmpty else { return ("usage: python3 -c \"<code>\"", false) }
             let res = await container.pythonRuntime.runCode(code, workingDir: wd, argv: ["-c"] + Array(args.dropFirst(2)), env: env, stdin: stdin)
-            return (res.combinedOutput, res.exitCode == 0)
+            return pythonOutput(res)
         }
         if args[0] == "-m", args.count >= 2 {
             let mod = args[1]
             let modArgs = Array(args.dropFirst(2))
             let res = await container.pythonRuntime.runModule(mod, args: modArgs, workingDir: wd, env: env, stdin: stdin)
-            return (res.combinedOutput, res.exitCode == 0)
+            return pythonOutput(res)
         }
 
         let relPath = resolveRelativePath(args[0])
@@ -1093,7 +1093,7 @@ final class TermuxShellEngine: ObservableObject {
                 return ("python3: can't open file '\(args[0])': No such file", false)
             }
             let res = await container.pythonRuntime.runScriptFile(scriptURL, workingDir: wd, argv: args, env: env, stdin: stdin)
-            return (res.combinedOutput, res.exitCode == 0)
+            return pythonOutput(res)
         } catch {
             return ("python3: \(error.localizedDescription)", false)
         }
@@ -1318,7 +1318,7 @@ final class TermuxShellEngine: ObservableObject {
             )
             var outParts: [String] = []
             for tc in result.toolRecords {
-                outParts.append("[\(tc.succeeded ? "OK" : "ERR") tool:\(tc.name) \(tc.durationMs)ms]\n\(tc.output.prefix(400))")
+                outParts.append("[\(tc.succeeded ? "OK" : "ERR") tool:\(tc.name) \(tc.durationMs)ms]\n\(AgentTurnPolicy.clip(tc.output, bytes: 1_000))")
             }
             outParts.append("[\(agent.name)]\n\(result.assistantMessage.content)")
             return (outParts.joined(separator: "\n\n"), true)
@@ -1359,9 +1359,10 @@ final class TermuxShellEngine: ObservableObject {
             return ("Web server stopped. Start with: web serve [dir] [port]", true)
         case "serve", "start":
             let dir = args.count >= 2 ? resolveRelativePath(args[1]) : commandDirectory
-            let port = args.count >= 3 ? (UInt16(args[2]) ?? 8080) : 8080
-            let ok = container.webServer.start(relativeDir: dir, port: port)
-            return (ok ? "Serving /\(dir.isEmpty ? "Workspace" : dir) at \(container.webServer.localURLString) (LAN: \(container.webServer.lanURLString ?? "n/a"))" : container.webServer.statusMessage, ok)
+            guard args.count < 3 || (UInt16(args[2]) ?? 0) > 0 else {
+                return ("web: enter a port between 1 and 65535", false)
+            }
+            return await container.webServer.startAndWait(relativeDir: dir, port: args.dropFirst(2).first.flatMap(UInt16.init) ?? 8_080)
         case "stop":
             container.webServer.stop()
             return ("Web server stopped.", true)
@@ -1384,21 +1385,9 @@ final class TermuxShellEngine: ObservableObject {
         }
         let pkgSpec = args[1].trimmingCharacters(in: .whitespacesAndNewlines)
         let targetDir = args.count >= 3 ? resolveRelativePath(args[2]) : (commandDirectory.isEmpty ? "vendor" : "\(commandDirectory)/vendor")
-        guard let encoded = pkgSpec.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "https://cdn.jsdelivr.net/npm/\(encoded)") else {
-            return ("web-pkg: invalid package name '\(pkgSpec)'", false)
-        }
         do {
-            let (data, resp) = try await URLSession.shared.data(from: url)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200...299).contains(code), let text = String(data: data, encoding: .utf8) else {
-                return ("web-pkg: CDN returned HTTP \(code) for \(pkgSpec)", false)
-            }
-            let safeName = pkgSpec.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "@", with: "-")
-            let ext = (resp.mimeType?.contains("css") == true) ? "css" : "js"
-            let relPath = "\(targetDir)/\(safeName).\(ext)"
-            try container.workspace.writeFile(relPath, content: text)
-            return ("Installed \(pkgSpec) -> \(relPath) (\(data.count) bytes, offline-ready).", true)
+            let message = try await WebPackageInstaller.install(spec: pkgSpec, directory: targetDir, workspace: container.workspace)
+            return (message, true)
         } catch {
             return ("web-pkg: \(error.localizedDescription)", false)
         }
@@ -1424,33 +1413,22 @@ final class TermuxShellEngine: ObservableObject {
         }
     }
 
-    private func runInspectCLI(args: [String], container: AppContainer) -> (output: String, succeeded: Bool) {
+    private func runInspectCLI(args: [String], container: AppContainer) async -> (output: String, succeeded: Bool) {
         guard let target = args.first else { return ("usage: inspect <file>", false) }
         do {
             let url = try container.workspace.resolveWorkspacePath(resolveRelativePath(target))
-            let sha = FileInspectorService.sha256Hex(url: url)
-            let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
-            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-            var lines = ["File: \(target)", "Size: \(size) bytes", "SHA-256: \(sha)"]
-            if let machO = FileInspectorService.inspectMachO(url: url) {
-                lines.append("Mach-O: \(machO.format) | \(machO.fileType) | archs=\(machO.architectures.joined(separator: ",")) | signed=\(machO.hasCodeSignature) | dylibs=\(machO.dylibs.count)")
-            }
-            let ext = url.pathExtension.lowercased()
-            if ["sqlite", "sqlite3", "db"].contains(ext) {
-                let tables = FileInspectorService.sqliteTables(url: url)
-                lines.append("SQLite tables (\(tables.count)): \(tables.joined(separator: ", "))")
-            } else if ext == "plist" {
-                if let p = try? FileInspectorService.readPlistAsXML(url: url) {
-                    lines.append("Plist format: \(p.format == .binary ? "Binary" : "XML") (\(p.xml.utf8.count) B XML)")
-                }
-            }
-            return (lines.joined(separator: "\n"), true)
+            return (try await FileInspectorService.summary(url: url, path: target), true)
         } catch {
             return ("inspect: \(error.localizedDescription)", false)
         }
     }
 
     // MARK: - Parser & Path Helpers
+
+    private func pythonOutput(_ result: PythonRunResult) -> (String, Bool) {
+        if result.exitCode == 0 { return (result.combinedOutput, true) }
+        return ("python_exit_code=\(result.exitCode)\n" + result.combinedOutput, false)
+    }
 
     private func formatJSOutput(_ res: JSExecutionResult) -> String {
         var parts: [String] = []

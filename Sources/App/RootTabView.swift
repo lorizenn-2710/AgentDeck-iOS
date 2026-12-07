@@ -22,14 +22,18 @@ struct RootTabView: View {
                     .tabItem { Label("System", systemImage: "gearshape") }.tag(4)
             }
             .tint(appearance.accent)
+            .disabled(biometrics.isLocked || camera.isBlackoutActive)
+            .accessibilityHidden(biometrics.isLocked || camera.isBlackoutActive)
             .environment(\.defaultMinListRowHeight, appearance.compact ? 40 : 49)
+            .toolbarBackground(appearance.panel, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
             .background {
                 HStack {
                     ForEach(0..<5) { index in
-                        Button("Select tab \(index + 1)") { container.selectedTab = index }
+                        Button("Select tab \(index + 1)") { if !biometrics.isLocked && !camera.isBlackoutActive { container.selectedTab = index } }
                             .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                     }
-                    Button("Open command palette") { container.showCommandPalette = true }
+                    Button("Open command palette") { if !biometrics.isLocked && !camera.isBlackoutActive { container.showCommandPalette = true } }
                         .keyboardShortcut("p", modifiers: .command)
                     Button("Stop current task") { container.stopTasks() }.keyboardShortcut(".", modifiers: .command)
                     Button("Interrupt current task") { container.stopTasks() }.keyboardShortcut("c", modifiers: .control)
@@ -49,6 +53,9 @@ struct RootTabView: View {
         }
         .statusBarHidden(camera.isBlackoutActive)
         .persistentSystemOverlays(camera.isBlackoutActive ? .hidden : .automatic)
+        .onChange(of: biometrics.isLocked) { _, locked in
+            if locked { container.showCommandPalette = false; container.stopTasks() }
+        }
         .sheet(isPresented: $container.showCommandPalette) {
             CommandPaletteView()
         }
@@ -94,6 +101,7 @@ struct RootTabView: View {
                     .padding(.vertical, 12)
                     .background(appearance.accent, in: Capsule())
             }
+            .disabled(biometrics.isAuthenticating)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(appearance.background.ignoresSafeArea())
