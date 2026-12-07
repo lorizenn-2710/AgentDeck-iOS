@@ -99,7 +99,7 @@ enum WebSearchParser {
     }
 
     private static func extractLinks(from html: String, baseURL: URL, maxLinks: Int) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: #"<a[^>]*href="([^"#][^"]*)"[^>]*>"#, options: [.caseInsensitive]) else {
+        guard let regex = try? NSRegularExpression(pattern: ##"<a[^>]*href="([^"#][^"]*)"[^>]*>"##, options: [.caseInsensitive]) else {
             return []
         }
         let ns = html as NSString
