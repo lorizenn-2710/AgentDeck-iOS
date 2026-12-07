@@ -9,6 +9,9 @@ import ssl
 import zipfile
 
 
+if sys.flags.optimize:
+    sys.exit('Run without Python -O to enforce static assertions.')
+
 root = Path(__file__).resolve().parent.parent
 for subdir in ('Sources', 'Resources', 'Examples', 'scripts'):
     for file in (root / subdir).rglob('*'):
@@ -30,7 +33,6 @@ assert not list(root.glob('Sources/**/*.entitlements'))
 settings = (root / 'project.yml').read_text()
 assert 'CODE_SIGN_ENTITLEMENTS' not in settings
 assert 'libsqlite3.tbd' in settings
-assert not sys.flags.optimize, 'Run without Python -O to enforce verification assertions'
 
 for shell in (root / 'scripts').glob('*.sh'):
     for python in re.findall(r"python3 - <<'PY'\n(.*?)\nPY", shell.read_text(), re.S):

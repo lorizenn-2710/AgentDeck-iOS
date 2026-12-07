@@ -50,7 +50,7 @@ for original in "${originals[@]}"; do
   fi
   cp "$xc/build/iOS-dylib-Info-template.plist" "$framework/Info.plist"
   /usr/bin/plutil -replace CFBundlePackageType -string FMWK "$framework/Info.plist"
-  /usr/bin/plutil -replace CFBundleSupportedPlatforms.0 -string "$supported_platform" "$framework/Info.plist"
+  /usr/bin/plutil -replace CFBundleSupportedPlatforms -json "[\"$supported_platform\"]" "$framework/Info.plist"
   /usr/bin/plutil -replace CFBundleExecutable -string "$module" "$framework/Info.plist"
   safe_module="${module#_}"
   safe_module="${safe_module//_/-}"
