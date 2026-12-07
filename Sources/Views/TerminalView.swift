@@ -187,7 +187,7 @@ struct TerminalView: View {
         .background(appearance.panel)
     }
 
-    private func keyPill(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
+    private func keyPill(_ title: String, tint: SwiftUI.Color, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .font(.caption2.monospaced().weight(.semibold))
             .foregroundStyle(tint)
@@ -656,11 +656,6 @@ private struct SwiftTermContainer: UIViewRepresentable {
 private final class SwiftTermHostView: SwiftTerm.TerminalView {
     private var lastAppliedSize: CGSize = .zero
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        updateSizeIfNeeded()
-    }
-
     func updateSizeIfNeeded() {
         let newSize = bounds.size
         guard newSize.width.isFinite, newSize.width > 0,
@@ -669,7 +664,7 @@ private final class SwiftTermHostView: SwiftTerm.TerminalView {
         }
         if newSize != lastAppliedSize {
             lastAppliedSize = newSize
-            processSizeChange(newSize: newSize)
+            setNeedsLayout()
         }
     }
 }
