@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+xc="$PROJECT_DIR/Vendor/Python.xcframework"
+app="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+frameworks="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+stdlib="$app/python-stdlib"
+case "$PLATFORM_NAME" in
+  iphoneos) slice=ios-arm64; supported_platform=iPhoneOS ;;
+  iphonesimulator) slice=ios-arm64_x86_64-simulator; supported_platform=iPhoneSimulator ;;
+  *) exit 1 ;;
+esac
+
+mkdir -p "$stdlib" "$frameworks"
+rsync -a --delete "$xc/lib/python3.13/" "$stdlib/"
+arch_list="${ARCHS:?Xcode did not supply ARCHS}"
+read -r -a archs <<< "$arch_list"
+first="${archs[0]}"
+cp "$xc/$slice/lib-$first/python3.13/"_sysconfigdata*.py "$stdlib/"
+for arch in "${archs[@]:1}"; do
+  cp "$xc/$slice/lib-$arch/python3.13/"_sysconfigdata*.py "$stdlib/"
+done
+
+modules="$xc/$slice/lib-$first/python3.13/lib-dynload"
+mkdir -p "$stdlib/lib-dynload"
+for original in "$modules/"*.so; do
+  file="${original##*/}"
+  module="${file%%.*}"
+  framework="$frameworks/$module.framework"
+  mkdir -p "$framework"
+  binary="$framework/$module"
+  inputs=()
+  for arch in "${archs[@]}"; do inputs+=("$xc/$slice/lib-$arch/python3.13/lib-dynload/$file"); done
+  if (( ${#inputs[@]} > 1 )); then
+    xcrun lipo -create "${inputs[@]}" -output "$binary"
+  else
+    cp "$original" "$binary"
+  fi
+  cp "$xc/build/iOS-dylib-Info-template.plist" "$framework/Info.plist"
+  /usr/bin/plutil -replace CFBundlePackageType -string FMWK "$framework/Info.plist"
+  /usr/bin/plutil -replace CFBundleSupportedPlatforms.0 -string "$supported_platform" "$framework/Info.plist"
+  /usr/bin/plutil -replace CFBundleExecutable -string "$module" "$framework/Info.plist"
+  safe_module="${module#_}"
+  safe_module="${safe_module//_/-}"
+  /usr/bin/plutil -replace CFBundleIdentifier -string "$PRODUCT_BUNDLE_IDENTIFIER.py-$safe_module" "$framework/Info.plist"
+  if [[ -f "$modules/$module.xcprivacy" ]]; then
+    cp "$modules/$module.xcprivacy" "$framework/PrivacyInfo.xcprivacy"
+  fi
+  printf 'Frameworks/%s.framework/%s\n' "$module" "$module" > "$stdlib/lib-dynload/${file%.so}.fwork"
+  printf 'python-stdlib/lib-dynload/%s.fwork\n' "${file%.so}" > "$framework/$module.origin"
+  if [[ "${CODE_SIGNING_ALLOWED:-YES}" != NO && -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]]; then
+    /usr/bin/codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$framework"
+  fi
+done

@@ -1,0 +1,9 @@
+build/
+*.xcodeproj/
+Vendor/
+Resources/python-stdlib/
+.DS_Store
+__pycache__/
+*.pyc
+Resources/pip.whl
+__pycache__/

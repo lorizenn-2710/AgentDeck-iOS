@@ -1,0 +1,257 @@
+import Foundation
+import Combine
+
+@MainActor
+final class AppContainer: ObservableObject {
+    static let shared = AppContainer()
+
+    let workspace: WorkspaceStore
+    let audit: AuditLogger
+    let brightness: BrightnessController
+    let pythonRuntime: PythonRuntimeService
+    let jsRuntime: JavaScriptPluginRuntime
+    let gitService: LocalGitService
+    let camera: BlackoutCameraService
+    let webServer: WebDevServerService
+    let audio: AudioRecorderService
+    let biometrics: BiometricLockService
+    let shell: TermuxShellEngine
+    let approval = AgentApproval()
+    @Published var terminalTask: Task<Void, Never>?
+    @Published var agentTask: Task<Void, Never>?
+    private(set) var toolRegistry: ToolRegistry!
+    private(set) var agentRuntime: AgentRuntime!
+
+    @Published var providers: [ProviderConfig]
+    @Published var agents: [AgentProfile]
+    @Published var plugins: [JSToolPlugin]
+    @Published var sessions: [ChatSession]
+    @Published var selectedAgentID: String
+    @Published var selectedSessionID: UUID
+    @Published var selectedTab: Int = 0
+    @Published var showCamera = false
+    @Published var showCommandPalette = false
+    @Published var pendingVaultOpenPath: String?
+
+    private init() {
+        let ws = WorkspaceStore()
+        let logger = AuditLogger(workspace: ws)
+        let bright = BrightnessController()
+        let py = PythonRuntimeService(workspace: ws)
+        let js = JavaScriptPluginRuntime(workspace: ws)
+        let git = LocalGitService(workspace: ws)
+        let media = MediaSessionOwnership()
+        let cam = BlackoutCameraService(workspace: ws, audit: logger, brightness: bright, media: media)
+        let web = WebDevServerService(workspace: ws, audit: logger)
+        let aud = AudioRecorderService(workspace: ws, audit: logger, media: media)
+        let bio = BiometricLockService()
+        let sh = TermuxShellEngine()
+
+        self.workspace = ws
+        self.audit = logger
+        self.brightness = bright
+        self.pythonRuntime = py
+        self.jsRuntime = js
+        self.gitService = git
+        self.camera = cam
+        self.webServer = web
+        self.audio = aud
+        self.biometrics = bio
+        self.shell = sh
+
+        var loadedProviders = ws.loadJSON([ProviderConfig].self, fileName: "providers.json") ?? ProviderConfig.builtInDefaults
+        for def in ProviderConfig.builtInDefaults where !loadedProviders.contains(where: { $0.id == def.id }) {
+            loadedProviders.append(def)
+        }
+
+        var loadedAgents = ws.loadJSON([AgentProfile].self, fileName: "agents.json") ?? AgentProfile.builtInDefaults
+        for def in AgentProfile.builtInDefaults where !loadedAgents.contains(where: { $0.id == def.id }) {
+            loadedAgents.insert(def, at: 0)
+        }
+
+        let loadedPlugins = ws.loadJSON([JSToolPlugin].self, fileName: "plugins.json") ?? JSToolPlugin.samplePlugins
+        let loadedSessions = ws.loadJSON([ChatSession].self, fileName: "sessions.json") ?? []
+
+        self.providers = loadedProviders
+        self.agents = loadedAgents
+        self.plugins = loadedPlugins
+
+        let defaultAgentID = loadedAgents.first(where: { $0.id == "codex" })?.id
+            ?? loadedAgents.first?.id
+            ?? "codex"
+        self.selectedAgentID = defaultAgentID
+
+        if let firstSession = loadedSessions.first {
+            self.sessions = loadedSessions
+            self.selectedSessionID = firstSession.id
+            self.selectedAgentID = firstSession.agentID
+        } else {
+            let initial = ChatSession(title: "Codex / AGY Session", agentID: defaultAgentID)
+            self.sessions = [initial]
+            self.selectedSessionID = initial.id
+        }
+
+        self.toolRegistry = ToolRegistry(
+            workspace: ws,
+            pythonRuntime: py,
+            jsRuntime: js,
+            camera: cam,
+            audit: logger,
+            approval: approval,
+            pluginsProvider: { [weak self] in self?.plugins ?? [] },
+            shellExecutor: { [weak self] cmd in
+                guard let self = self else { return ("Unavailable", false) }
+                return await self.shell.runAgentCommand(cmd)
+            }
+        )
+        self.agentRuntime = AgentRuntime(toolRegistry: self.toolRegistry, audit: logger, workspace: ws)
+        self.shell.attach(container: self)
+
+        logger.log(.system, "AgentDeck v2 booted", detail: "python=\(py.isCompiledIn) agents=\(loadedAgents.count) plugins=\(loadedPlugins.count)")
+    }
+
+    var activeAgent: AgentProfile {
+        agents.first(where: { $0.id == selectedAgentID }) ?? agents.first ?? AgentProfile.builtInDefaults[0]
+    }
+
+    func agent(withID id: String) -> AgentProfile? {
+        agents.first(where: { $0.id == id })
+    }
+
+    func provider(for agent: AgentProfile) -> ProviderConfig {
+        providers.first(where: { $0.id == agent.providerID }) ?? providers.first ?? ProviderConfig.builtInDefaults[0]
+    }
+
+    func updateProvider(_ provider: ProviderConfig) {
+        if let idx = providers.firstIndex(where: { $0.id == provider.id }) {
+            providers[idx] = provider
+        } else {
+            providers.append(provider)
+        }
+        workspace.saveJSON(providers, fileName: "providers.json")
+        audit.log(.system, "Updated provider", detail: provider.name)
+    }
+
+    func upsertAgent(_ profile: AgentProfile) {
+        if let idx = agents.firstIndex(where: { $0.id == profile.id }) {
+            agents[idx] = profile
+        } else {
+            agents.append(profile)
+        }
+        workspace.saveJSON(agents, fileName: "agents.json")
+        audit.log(.agent, "Installed/updated agent", detail: profile.name)
+    }
+
+    func deleteAgent(id: String) {
+        agents.removeAll { $0.id == id && !$0.isBuiltIn }
+        if !agents.contains(where: { $0.id == selectedAgentID }), let first = agents.first {
+            selectedAgentID = first.id
+        }
+        workspace.saveJSON(agents, fileName: "agents.json")
+        audit.log(.agent, "Removed agent", detail: id)
+    }
+
+    func upsertPlugin(_ plugin: JSToolPlugin) {
+        if let idx = plugins.firstIndex(where: { $0.id == plugin.id || $0.name == plugin.name }) {
+            plugins[idx] = plugin
+        } else {
+            plugins.append(plugin)
+        }
+        workspace.saveJSON(plugins, fileName: "plugins.json")
+        audit.log(.plugin, "Installed/updated JS plugin", detail: plugin.name)
+    }
+
+    func togglePlugin(id: String) {
+        guard let idx = plugins.firstIndex(where: { $0.id == id }) else { return }
+        plugins[idx].isEnabled.toggle()
+        workspace.saveJSON(plugins, fileName: "plugins.json")
+    }
+
+    func deletePlugin(id: String) {
+        plugins.removeAll { $0.id == id }
+        workspace.saveJSON(plugins, fileName: "plugins.json")
+        audit.log(.plugin, "Removed JS plugin", detail: id)
+    }
+
+    func createSession(for agentID: String? = nil) -> ChatSession {
+        let targetAgent = agentID ?? selectedAgentID
+        let session = ChatSession(title: "Session \(sessions.count + 1)", agentID: targetAgent)
+        sessions.insert(session, at: 0)
+        selectedSessionID = session.id
+        saveSessions()
+        return session
+    }
+
+    func selectSession(_ session: ChatSession) {
+        selectedSessionID = session.id
+        selectedAgentID = session.agentID
+    }
+
+    func stopTasks() {
+        terminalTask?.cancel()
+        agentTask?.cancel()
+        approval.resolve(false)
+    }
+
+    func checkpointFile(for id: UUID) -> String { "turn-\(id.uuidString).json" }
+
+    func appendMessage(_ msg: ChatMessage, to sessionID: UUID) {
+        guard let idx = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        sessions[idx].messages.append(msg)
+        sessions[idx].updatedAt = Date()
+        if sessions[idx].title.hasPrefix("Session") || sessions[idx].title.contains("Codex / AGY"),
+           msg.role == .user {
+            sessions[idx].title = msg.content.isEmpty ? "Image attachment" : String(msg.content.prefix(34))
+        }
+        saveSessions()
+    }
+
+    func discardPendingMessage(_ userID: UUID, in sessionID: UUID) {
+        guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        sessions[index].messages.removeAll { $0.id == userID || ($0.transient == true && $0.toolCallID == userID.uuidString) }
+        saveSessions()
+    }
+
+    func finishTurn(_ result: AgentTurnResult, user: UUID, session: UUID) {
+        guard let index = sessions.firstIndex(where: { $0.id == session }) else { return }
+        sessions[index].messages.removeAll { $0.toolCallID == user.uuidString && $0.transient == true }
+        var message = result.assistantMessage
+        message.toolCallID = user.uuidString
+        if !sessions[index].messages.contains(where: { $0.role == .assistant && $0.toolCallID == user.uuidString }) {
+            appendMessage(message, to: session)
+        }
+        if result.complete && workspace.saveJSON(sessions, fileName: "sessions.json") {
+            workspace.removeCheckpoint(named: checkpointFile(for: session))
+        }
+    }
+
+    func runSnippet(_ source: String, language: String, path: String? = nil) {
+        guard terminalTask == nil, !shell.isBusy else { return }
+        selectedTab = 0
+        terminalTask = Task {
+            defer { terminalTask = nil }
+            if ["py", "python", "python3"].contains(language) {
+                let directory = path.flatMap { try? workspace.resolveWorkspacePath($0).deletingLastPathComponent() } ?? workspace.filesRootURL
+                let result = await pythonRuntime.runCode(source, workingDir: directory, argv: [path ?? "<snippet>"])
+                shell.appendLine(result.combinedOutput, isError: result.exitCode != 0)
+            } else if ["js", "javascript"].contains(language) {
+                let result = await jsRuntime.evaluateScript(source)
+                shell.appendLine(result.error ?? result.output, isError: result.error != nil)
+            } else {
+                await shell.runCommandLine(source, ignoreREPL: true)
+            }
+        }
+    }
+
+    func clearSession(_ sessionID: UUID) {
+        guard let idx = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        workspace.removeCheckpoint(named: checkpointFile(for: sessionID))
+        sessions[idx].messages.removeAll()
+        sessions[idx].updatedAt = Date()
+        saveSessions()
+    }
+
+    func saveSessions() {
+        workspace.saveJSON(sessions, fileName: "sessions.json")
+    }
+}

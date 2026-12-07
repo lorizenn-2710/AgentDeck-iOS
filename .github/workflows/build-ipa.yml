@@ -1,0 +1,135 @@
+name: Build AgentDeck iOS IPA
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: Custom bundle identifier
+        type: string
+        required: false
+        default: com.astrix.agentdeck
+      release_version:
+        description: Release version (e.g. 0.0.1) to publish GitHub Release + SideStore/AltStore source.json
+        type: string
+        required: false
+        default: "0.0.1"
+      publish_release:
+        description: Publish GitHub Release & SideStore/Feather source.json
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    env:
+      REQUESTED_BUNDLE_ID: ${{ inputs.bundle_id || 'com.astrix.agentdeck' }}
+      APP_VERSION: ${{ inputs.release_version || '0.0.1' }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest available Xcode
+        run: |
+          set -euo pipefail
+          best=""
+          for major in 27 26 16; do
+            for application in /Applications/Xcode*.app; do
+              [ -d "$application" ] || continue
+              developer="$application/Contents/Developer"
+              version="$(DEVELOPER_DIR="$developer" xcodebuild -version | head -n 1)"
+              if [[ "$version" == "Xcode $major."* || "$version" == "Xcode $major" ]]; then
+                best="$developer"
+                echo "Selected $version ($developer)"
+                break 2
+              fi
+            done
+          done
+          if [ -n "$best" ]; then
+            printf 'DEVELOPER_DIR=%s\n' "$best" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Prepare embedded dependencies
+        run: |
+          brew install xcodegen
+          bash scripts/fetch_python_ios.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify_static.py
+          xcodegen generate
+
+      - name: Build unsigned device and simulator
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_BUNDLE_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]
+          for sdk in iphoneos iphonesimulator; do
+            destination='generic/platform=iOS'
+            if [[ "$sdk" == iphonesimulator ]]; then destination='generic/platform=iOS Simulator'; fi
+            xcodebuild -project AgentDeck.xcodeproj -scheme AgentDeck -configuration Release \
+              -sdk "$sdk" -destination "$destination" -derivedDataPath build/DerivedData \
+              "PRODUCT_BUNDLE_IDENTIFIER=$REQUESTED_BUNDLE_ID" \
+              "MARKETING_VERSION=$APP_VERSION" \
+              "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' \
+              AD_HOC_CODE_SIGNING_ALLOWED=NO build
+            python3 scripts/verify_bundle.py "build/DerivedData/Build/Products/Release-$sdk/AgentDeck.app" "$sdk"
+          done
+
+      - name: Package unsigned IPA & AltStore/SideStore source.json
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          ditto build/DerivedData/Build/Products/Release-iphoneos/AgentDeck.app build/Payload/AgentDeck.app
+          test ! -e build/Payload/AgentDeck.app/embedded.mobileprovision
+          test ! -d build/Payload/AgentDeck.app/_CodeSignature
+          (cd build && /usr/bin/zip -qry AgentDeck-iOS-unsigned.ipa Payload)
+          /usr/bin/unzip -tq build/AgentDeck-iOS-unsigned.ipa
+          (cd build && shasum -a 256 AgentDeck-iOS-unsigned.ipa > AgentDeck-iOS-unsigned.ipa.sha256 && shasum -a 256 -c AgentDeck-iOS-unsigned.ipa.sha256)
+          TAG="v${APP_VERSION}"
+          python3 scripts/generate_altstore_source.py \
+            --repo "${GITHUB_REPOSITORY}" \
+            --tag "$TAG" \
+            --version "$APP_VERSION" \
+            --bundle-id "$REQUESTED_BUNDLE_ID" \
+            --ipa-path build/AgentDeck-iOS-unsigned.ipa \
+            --notes "AgentDeck ${APP_VERSION} (build ${BUILD_NUMBER}) — CPython 3.13, Codex/AGY, Web/Audio Studio, Filza Lab, Blackout Cam." \
+            --out build/source.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentDeck-iOS-${{ env.APP_VERSION }}-unsigned
+          if-no-files-found: error
+          path: |
+            build/AgentDeck-iOS-unsigned.ipa
+            build/AgentDeck-iOS-unsigned.ipa.sha256
+            build/source.json
+
+      - name: Publish GitHub Release for 1-Tap SideStore/AltStore/Feather Updates
+        if: github.event_name != 'pull_request' && (inputs.publish_release == true || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${APP_VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              build/AgentDeck-iOS-unsigned.ipa \
+              build/AgentDeck-iOS-unsigned.ipa.sha256 \
+              build/source.json \
+              --clobber
+          else
+            gh release create "$TAG" \
+              build/AgentDeck-iOS-unsigned.ipa \
+              build/AgentDeck-iOS-unsigned.ipa.sha256 \
+              build/source.json \
+              --title "AgentDeck ${TAG}" \
+              --notes "Unsigned iOS IPA (${TAG}, build ${BUILD_NUMBER}). Add \`https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/source.json\` to SideStore, AltStore, Feather, or ESign for 1-tap OTA updates."
+          fi

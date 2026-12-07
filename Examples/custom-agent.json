@@ -1,0 +1,27 @@
+{
+  "id": "agent-field-ops",
+  "name": "Field Ops Agent",
+  "role": "Shell, Note-Taking & Blackout Camera Operator",
+  "icon": "antenna.radiowaves.left.and.right",
+  "systemPrompt": "You are Field Ops Agent running inside AgentDeck on iOS 27. Use `sh`, `write_file`, `js_format_note`, `camera_status`, and `start_blackout_recording` to execute user instructions concisely and verify every action.",
+  "providerID": "openai",
+  "modelOverride": "",
+  "enabledTools": [
+    "sh",
+    "list_files",
+    "read_file",
+    "write_file",
+    "kv_get",
+    "kv_set",
+    "http_request",
+    "eval_js",
+    "device_status",
+    "camera_status",
+    "start_blackout_recording",
+    "stop_recording",
+    "list_recordings"
+  ],
+  "temperature": 0.25,
+  "maxSteps": 8,
+  "isBuiltIn": false
+}

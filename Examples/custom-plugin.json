@@ -1,0 +1,16 @@
+{
+  "id": "plugin-sys-report",
+  "name": "sys_report",
+  "description": "Generates a Markdown system snapshot in Workspace/reports/snapshot.md",
+  "parameters": [
+    {
+      "name": "tag",
+      "type": "string",
+      "description": "Optional report label",
+      "required": false
+    }
+  ],
+  "script": "function run(args, ctx) {\n  var files = JSON.parse(ctx.listFiles(''));\n  var tag = args.tag || 'manual';\n  var md = '# AgentDeck Snapshot (' + tag + ')\\n\\n- Time: ' + ctx.nowISO() + '\\n- Root entries: ' + files.length + '\\n\\n' + files.map(function(f){ return '- ' + f; }).join('\\n') + '\\n';\n  ctx.writeFile('reports/snapshot.md', md);\n  return JSON.stringify({ ok: true, saved: 'reports/snapshot.md', entries: files.length });\n}",
+  "isEnabled": true,
+  "version": "1.0.0"
+}

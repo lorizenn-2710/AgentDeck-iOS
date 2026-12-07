@@ -1,0 +1,10 @@
+[
+  {
+    "request": ["git", "status"],
+    "command": ["/usr/bin/git", "--no-pager", "status", "--short"]
+  },
+  {
+    "request": ["python3", "--version"],
+    "command": ["/usr/bin/python3", "--version"]
+  }
+]
