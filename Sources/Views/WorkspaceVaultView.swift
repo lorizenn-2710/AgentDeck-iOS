@@ -32,7 +32,7 @@ struct WorkspaceVaultView: View {
     @State private var errorMessage: String?
     @State private var findRequest = 0
     @State private var pendingDelete: WorkspaceFileItem?
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
     private var language: String { URL(fileURLWithPath: selectedFilePath ?? "").pathExtension.lowercased() }
 
     private var filteredFiles: [WorkspaceFileItem] {
@@ -43,215 +43,235 @@ struct WorkspaceVaultView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if webServer.isRunning {
-                    HStack(spacing: 8) {
-                        Circle().fill(appearance.accent).frame(width: 8, height: 8)
-                        Text("HTTP Server: \(webServer.lanURLString ?? webServer.localURLString)")
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(appearance.accent)
-                            .lineLimit(1)
-                        Spacer()
-                        Button("Copy") { UIPasteboard.general.string = webServer.lanURLString ?? webServer.localURLString }
-                            .font(.caption2.weight(.semibold))
-                        Button("Stop") { webServer.stop() }
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(appearance.danger)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(appearance.accent.opacity(0.12))
-                }
-
-                Picker("Section", selection: $segment) {
-                    Text("Files").tag(0)
-                    Text("Videos (\(camera.recordings.count))").tag(1)
-                    Text("Audit Log").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .padding(12)
-
-                if segment == 0 {
-                    filesList
-                } else if segment == 1 {
-                    recordingsList
-                } else {
-                    auditLogList
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(appearance.background)
-            .navigationTitle("Files")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Filter files")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Camera", systemImage: "video") { container.showCamera = true }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if segment == 0 {
-                        Menu {
-                            Button("New File", systemImage: "doc.badge.plus") { showNewFileSheet = true }
-                            Button("Import from iOS Files", systemImage: "square.and.arrow.down") { showImportFile = true }
-                            Divider()
-                            Button(
-                                webServer.isRunning ? "Stop Local HTTP Server" : "Start Local HTTP Server (:8080)",
-                                systemImage: webServer.isRunning ? "wifi.slash" : "wifi"
-                            ) {
-                                if webServer.isRunning { webServer.stop() }
-                                else { _ = webServer.start(relativeDir: "", port: 8080) }
-                            }
-                            Button("Refresh", systemImage: "arrow.clockwise") { refreshFiles() }
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundStyle(appearance.accent)
-                        }
-                    } else if segment == 1 {
-                        Button {
-                            camera.refreshRecordings()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    } else {
-                        Button("Clear", role: .destructive) {
-                            audit.clear()
-                        }
-                    }
-                }
-            }
-            .onAppear {
-                refreshFiles()
-                camera.refreshRecordings()
-                consumePendingPath()
-            }
-            .onChange(of: container.pendingVaultOpenPath) { _, _ in
-                consumePendingPath()
-            }
-            .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.item]) { result in
-                do {
-                    let source = try result.get()
-                    let access = source.startAccessingSecurityScopedResource()
-                    defer { if access { source.stopAccessingSecurityScopedResource() } }
-                    let dst = try container.workspace.resolveWorkspacePath("imports/\(source.lastPathComponent)")
-                    try FileManager.default.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    if FileManager.default.fileExists(atPath: dst.path) {
-                        try FileManager.default.removeItem(at: dst)
-                    }
-                    try FileManager.default.copyItem(at: source, to: dst)
+            mainContent
+                .scrollContentBackground(.hidden)
+                .background(appearance.background)
+                .navigationTitle("Files")
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $searchText, prompt: "Filter files")
+                .toolbar { vaultToolbar }
+                .onAppear {
                     refreshFiles()
-                } catch {
-                    errorMessage = error.localizedDescription
+                    camera.refreshRecordings()
+                    consumePendingPath()
                 }
+                .onChange(of: container.pendingVaultOpenPath) { _, _ in
+                    consumePendingPath()
+                }
+                .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.item], onCompletion: handleFileImport)
+                .sheet(isPresented: $showEditor) { editorSheetContent }
+                .sheet(item: $hexTarget) { target in HexInspectorView(url: target.url) }
+                .sheet(item: $plistTarget) { target in PlistEditorView(url: target.url) }
+                .sheet(item: $sqliteTarget) { target in SQLiteBrowserView(url: target.url) }
+                .sheet(item: $quickLookTarget) { target in quickLookSheetContent(target) }
+                .navigationDestination(isPresented: $container.showCamera) {
+                    BlackoutCameraView().onDisappear { camera.stopSession() }
+                }
+                .alert("Workspace", isPresented: errorPresented) {
+                    Button("OK") { errorMessage = nil }
+                } message: { Text(errorMessage ?? "") }
+                .confirmationDialog("Delete this file?", isPresented: Binding(
+                    get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
+                ), presenting: pendingDelete) { item in
+                    Button("Delete", role: .destructive) {
+                        do { try container.workspace.deleteFile(item.relativePath); refreshFiles() }
+                        catch { errorMessage = error.localizedDescription }
+                        pendingDelete = nil
+                    }
+                } message: { item in Text(item.relativePath) }
+                .sheet(isPresented: $showNewFileSheet) { newFileSheetContent }
+                .sheet(item: $playingRecording) { rec in recordingSheetContent(rec) }
+        }
+    }
+
+    private var mainContent: some View {
+        VStack(spacing: 0) {
+            if webServer.isRunning {
+                HStack(spacing: 8) {
+                    Circle().fill(appearance.accent).frame(width: 8, height: 8)
+                    Text("HTTP Server: \(webServer.lanURLString ?? webServer.localURLString)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(appearance.accent)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Copy") { UIPasteboard.general.string = webServer.lanURLString ?? webServer.localURLString }
+                        .font(.caption2.weight(.semibold))
+                    Button("Stop") { webServer.stop() }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(appearance.danger)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(appearance.accent.opacity(0.12))
             }
-            .sheet(isPresented: $showEditor) {
-                NavigationStack {
-                    VaultCodeEditor(text: $editorContent, pointSize: appearance.pointSize,
-                        fontName: appearance.fontName, lineSpacing: appearance.lineSpacing,
-                        color: UIColor(appearance.text), language: language, findRequest: findRequest)
-                        .background(appearance.background)
-                        .navigationTitle(selectedFilePath ?? "Edit File")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Close") { showEditor = false }
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Save") { saveEditor() }.disabled(original == editorContent)
-                            }
-                            ToolbarItemGroup(placement: .bottomBar) {
-                                Button("Find", systemImage: "magnifyingglass") { findRequest += 1 }
-                                    .keyboardShortcut("f", modifiers: .command)
-                                Spacer()
-                                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = editorContent }
-                                Button("Paste", systemImage: "doc.on.clipboard") { editorContent += UIPasteboard.general.string ?? "" }
-                                ShareLink(item: editorContent) { Label("Share", systemImage: "square.and.arrow.up") }
-                                if ["py", "js"].contains(language) {
-                                    Button("Run", systemImage: "play") {
-                                        container.runSnippet(editorContent, language: language, path: selectedFilePath)
-                                        showEditor = false
-                                    }.disabled(container.terminalTask != nil)
-                                }
-                            }
+
+            Picker("Section", selection: $segment) {
+                Text("Files").tag(0)
+                Text("Videos (\(camera.recordings.count))").tag(1)
+                Text("Audit Log").tag(2)
+            }
+            .pickerStyle(.segmented)
+            .padding(12)
+
+            if segment == 0 {
+                filesList
+            } else if segment == 1 {
+                recordingsList
+            } else {
+                auditLogList
+            }
+        }
+    }
+
+    private func handleFileImport(_ result: Result<URL, Error>) {
+        do {
+            let source = try result.get()
+            let access = source.startAccessingSecurityScopedResource()
+            defer { if access { source.stopAccessingSecurityScopedResource() } }
+            let dst = try container.workspace.resolveWorkspacePath("imports/\(source.lastPathComponent)")
+            try FileManager.default.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: dst.path) {
+                try FileManager.default.removeItem(at: dst)
+            }
+            try FileManager.default.copyItem(at: source, to: dst)
+            refreshFiles()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private var editorSheetContent: some View {
+        NavigationStack {
+            VaultCodeEditor(text: $editorContent, pointSize: appearance.pointSize,
+                fontName: appearance.fontName, lineSpacing: appearance.lineSpacing,
+                color: UIColor(appearance.text), language: language, findRequest: findRequest)
+                .background(appearance.background)
+                .navigationTitle(selectedFilePath ?? "Edit File")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { showEditor = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { saveEditor() }.disabled(original == editorContent)
+                    }
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("Find", systemImage: "magnifyingglass") { findRequest += 1 }
+                            .keyboardShortcut("f", modifiers: .command)
+                        Spacer()
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = editorContent }
+                        Button("Paste", systemImage: "doc.on.clipboard") { editorContent += UIPasteboard.general.string ?? "" }
+                        ShareLink(item: editorContent) { Label("Share", systemImage: "square.and.arrow.up") }
+                        if ["py", "js"].contains(language) {
+                            Button("Run", systemImage: "play") {
+                                container.runSnippet(editorContent, language: language, path: selectedFilePath)
+                                showEditor = false
+                            }.disabled(container.terminalTask != nil)
                         }
-                        .alert("Workspace File", isPresented: errorPresented) {
-                            Button("OK") { errorMessage = nil }
-                        } message: { Text(errorMessage ?? "") }
+                    }
                 }
-            }
-            .sheet(item: $hexTarget) { target in HexInspectorView(url: target.url) }
-            .sheet(item: $plistTarget) { target in PlistEditorView(url: target.url) }
-            .sheet(item: $sqliteTarget) { target in SQLiteBrowserView(url: target.url) }
-            .sheet(item: $quickLookTarget) { target in
-                NavigationStack {
-                    QuickLookPreview(url: target.url)
-                        .ignoresSafeArea(edges: .bottom)
-                        .navigationTitle(target.url.lastPathComponent)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Done") { quickLookTarget = nil } }
-                        }
+                .alert("Workspace File", isPresented: errorPresented) {
+                    Button("OK") { errorMessage = nil }
+                } message: { Text(errorMessage ?? "") }
+        }
+    }
+
+    private func quickLookSheetContent(_ target: InspectorFileTarget) -> some View {
+        NavigationStack {
+            QuickLookPreview(url: target.url)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle(target.url.lastPathComponent)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { quickLookTarget = nil } }
                 }
+        }
+    }
+
+    private var newFileSheetContent: some View {
+        NavigationStack {
+            Form {
+                TextField("Relative path (e.g. notes/test.md or hello.py)", text: $newFileName)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
             }
-            .navigationDestination(isPresented: $container.showCamera) {
-                BlackoutCameraView().onDisappear { camera.stopSession() }
-            }
-            .alert("Workspace", isPresented: errorPresented) {
+            .navigationTitle("New Workspace File")
+            .alert("New File", isPresented: errorPresented) {
                 Button("OK") { errorMessage = nil }
             } message: { Text(errorMessage ?? "") }
-            .confirmationDialog("Delete this file?", isPresented: Binding(
-                get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-            ), presenting: pendingDelete) { item in
-                Button("Delete", role: .destructive) {
-                    do { try container.workspace.deleteFile(item.relativePath); refreshFiles() }
-                    catch { errorMessage = error.localizedDescription }
-                    pendingDelete = nil
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showNewFileSheet = false }
                 }
-            } message: { item in Text(item.relativePath) }
-            .sheet(isPresented: $showNewFileSheet) {
-                NavigationStack {
-                    Form {
-                        TextField("Relative path (e.g. notes/test.md or hello.py)", text: $newFileName)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                    }
-                    .navigationTitle("New Workspace File")
-                    .alert("New File", isPresented: errorPresented) {
-                        Button("OK") { errorMessage = nil }
-                    } message: { Text(errorMessage ?? "") }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showNewFileSheet = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Create") {
-                                let clean = newFileName.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !clean.isEmpty else { return }
-                                do {
-                                    try container.workspace.createFile(clean, content: "")
-                                    refreshFiles()
-                                    showNewFileSheet = false
-                                    openEditor(clean)
-                                } catch { errorMessage = error.localizedDescription }
-                            }
-                        }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        let clean = newFileName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !clean.isEmpty else { return }
+                        do {
+                            try container.workspace.createFile(clean, content: "")
+                            refreshFiles()
+                            showNewFileSheet = false
+                            openEditor(clean)
+                        } catch { errorMessage = error.localizedDescription }
                     }
                 }
             }
-            .sheet(item: $playingRecording) { rec in
-                NavigationStack {
-                    VideoPlayer(player: AVPlayer(url: rec.url))
-                        .ignoresSafeArea(edges: .bottom)
-                        .navigationTitle(rec.fileName)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                ShareLink(item: rec.url) {
-                                    Image(systemName: "square.and.arrow.up")
-                                }
-                            }
+        }
+    }
+
+    private func recordingSheetContent(_ rec: RecordingItem) -> some View {
+        NavigationStack {
+            VideoPlayer(player: AVPlayer(url: rec.url))
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle(rec.fileName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLink(item: rec.url) {
+                            Image(systemName: "square.and.arrow.up")
                         }
+                    }
                 }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var vaultToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Camera", systemImage: "video") { container.showCamera = true }
+        }
+        ToolbarItem(placement: .topBarTrailing) { sectionToolbar }
+    }
+
+    @ViewBuilder
+    private var sectionToolbar: some View {
+        switch segment {
+        case 0: fileMenu
+        case 1:
+            Button("Refresh", systemImage: "arrow.clockwise") { camera.refreshRecordings() }
+        default:
+            Button("Clear", role: .destructive) { audit.clear() }
+        }
+    }
+
+    private var fileMenu: some View {
+        let serverActive = webServer.isRunning || webServer.isStarting
+        return Menu {
+            Button("New File", systemImage: "doc.badge.plus") { showNewFileSheet = true }
+            Button("Import from iOS Files", systemImage: "square.and.arrow.down") { showImportFile = true }
+            Divider()
+            Button {
+                if serverActive { webServer.stop() }
+                else if !webServer.start() { errorMessage = webServer.statusMessage }
+            } label: {
+                Label(serverActive ? "Stop Local HTTP Server" : "Start Local HTTP Server (:8080)",
+                      systemImage: serverActive ? "wifi.slash" : "wifi")
             }
+            Button("Refresh", systemImage: "arrow.clockwise") { refreshFiles() }
+        } label: {
+            Label("File actions", systemImage: "plus.circle.fill")
+                .labelStyle(.iconOnly)
+                .foregroundStyle(appearance.accent)
         }
     }
 

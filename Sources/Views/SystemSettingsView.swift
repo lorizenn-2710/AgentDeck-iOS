@@ -5,7 +5,7 @@ import UIKit
 struct SystemSettingsView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var biometrics: BiometricLockService
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
     @State private var editingProvider: ProviderConfig?
     @State private var apiKeyInput = ""
     @AppStorage("approvalPolicy") private var approvalPolicy: ApprovalPolicy = .askOnDestructive
@@ -168,7 +168,7 @@ struct ProviderEditSheet: View {
 }
 
 struct DeckAppearanceSettings: View {
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     var body: some View {
         Form {
@@ -234,7 +234,7 @@ struct DeckAppearanceSettings: View {
 }
 
 struct ExtraKeySettings: View {
-    private var storage = ExtraKeyStorage()
+    private let storage = ExtraKeyStorage()
 
     private var keys: Binding<[ExtraKey]> {
         Binding(get: { storage.keys }, set: { storage.keys = $0 })

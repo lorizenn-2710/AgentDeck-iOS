@@ -152,7 +152,7 @@ struct NetCryptoLabView: View {
     @State private var mode = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     // REST Client
     @State private var httpMethod = "GET"

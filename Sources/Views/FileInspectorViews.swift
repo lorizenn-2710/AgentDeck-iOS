@@ -63,7 +63,9 @@ struct HexInspectorView: View {
     @State private var machO: MachOSummary?
     @State private var errorText: String?
     private let pageSize: UInt64 = 2048
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+
+    init(url: URL) { self.url = url }
 
     var body: some View {
         NavigationStack {
@@ -203,14 +205,18 @@ struct PlistEditorView: View {
     @State private var xmlText = ""
     @State private var originalFormat: PropertyListSerialization.PropertyListFormat?
     @State private var statusMessage: String?
+    @State private var loadedXML = ""
     @State private var isError = false
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+    private var isEditable: Bool { originalFormat == .binary || originalFormat == .xml }
+
+    init(url: URL) { self.url = url }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack {
-                    Text(originalFormat == .binary ? "Binary Plist (saved back as Binary)" : "XML Plist")
+                    Text(originalFormat == .binary ? "Binary Plist" : (originalFormat == .openStep ? "OpenStep Plist (read-only)" : "XML Plist"))
                         .font(.caption.monospaced())
                         .foregroundStyle(appearance.info)
                     Spacer()
@@ -225,7 +231,7 @@ struct PlistEditorView: View {
                 .background(appearance.panel)
 
                 TextEditor(text: $xmlText)
-                    .disabled(originalFormat == nil)
+                    .disabled(!isEditable)
                     .font(appearance.mono)
                     .scrollContentBackground(.hidden)
                     .background(appearance.background)
@@ -239,7 +245,7 @@ struct PlistEditorView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
-                        .disabled(originalFormat == nil)
+                        .disabled(!isEditable || loadedXML == xmlText)
                 }
             }
             .task(id: url) { await load() }
@@ -254,6 +260,7 @@ struct PlistEditorView: View {
             }.value
             try Task.checkCancellation()
             xmlText = loaded.xml
+            loadedXML = loaded.xml
             originalFormat = loaded.format
         } catch {
             statusMessage = error.localizedDescription
@@ -262,9 +269,13 @@ struct PlistEditorView: View {
     }
 
     private func save() {
-        guard let originalFormat else { return }
+        guard isEditable, let originalFormat else { return }
         do {
+            let latest = try FileInspectorService.readPlistAsXML(url: url)
+            guard latest.format == originalFormat, latest.xml == loadedXML else { throw WorkspaceError.changedFile }
             try FileInspectorService.writeXMLToPlist(xml: xmlText, to: url, format: originalFormat)
+            loadedXML = try FileInspectorService.readPlistAsXML(url: url).xml
+            xmlText = loadedXML
             statusMessage = "Saved"
             isError = false
         } catch {
@@ -281,7 +292,9 @@ struct SQLiteBrowserView: View {
     @State private var query = ""
     @State private var result: SQLiteQueryResult?
     @State private var queryTask: Task<Void, Never>?
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+
+    init(url: URL) { self.url = url }
 
     var body: some View {
         NavigationStack {

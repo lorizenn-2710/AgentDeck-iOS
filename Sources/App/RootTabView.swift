@@ -5,7 +5,9 @@ struct RootTabView: View {
     @EnvironmentObject private var camera: BlackoutCameraService
     @EnvironmentObject private var biometrics: BiometricLockService
     @ObservedObject var approval: AgentApproval
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+
+    init(approval: AgentApproval) { self.approval = approval }
 
     var body: some View {
         ZStack {

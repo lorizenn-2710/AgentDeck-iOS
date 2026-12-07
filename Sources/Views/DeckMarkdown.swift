@@ -5,7 +5,9 @@ import UIKit
 struct DeckMarkdown: View {
     @EnvironmentObject private var container: AppContainer
     let source: String
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+
+    init(source: String) { self.source = source }
 
     var body: some View {
         Markdown(source)

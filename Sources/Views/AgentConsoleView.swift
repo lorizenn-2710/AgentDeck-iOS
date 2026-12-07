@@ -14,7 +14,7 @@ struct AgentConsoleView: View {
     @State private var stream = ""
     @State private var problem: String?
     @State private var hasCheckpoint = false
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     private var prompt: String {
         get { container.agentDraft }
@@ -445,7 +445,9 @@ struct MessageBubbleView: View {
     @EnvironmentObject private var container: AppContainer
     let message: ChatMessage
     @State private var copied = false
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+    init(message: ChatMessage) { self.message = message }
+
     private var isUser: Bool { message.role == .user }
 
     var body: some View {

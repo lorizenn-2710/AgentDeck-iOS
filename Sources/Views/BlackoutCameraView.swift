@@ -31,7 +31,7 @@ struct CameraPreviewRepresentable: UIViewRepresentable {
 struct BlackoutCameraView: View {
     @EnvironmentObject private var camera: BlackoutCameraService
     @State private var showSettings = false
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     var body: some View {
         VStack(spacing: 14) {

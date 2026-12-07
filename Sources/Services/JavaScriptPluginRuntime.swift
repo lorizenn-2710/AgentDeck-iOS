@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import Dispatch
 import JavaScriptCore
 
 struct JSExecutionResult {
@@ -7,7 +8,8 @@ struct JSExecutionResult {
     let error: String?
 }
 
-final class JavaScriptPluginRuntime {
+// Each JSContext stays on its worker. The semaphore serializes evaluations.
+final class JavaScriptPluginRuntime: @unchecked Sendable {
     private let workspace: WorkspaceStore
     private let available = DispatchSemaphore(value: 1)
 

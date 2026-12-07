@@ -6,7 +6,7 @@ struct AudioStudioView: View {
     @EnvironmentObject private var audio: AudioRecorderService
     @State private var locale = "vi-VN"
     @State private var transcription: Task<Void, Never>?
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     var body: some View {
         List {

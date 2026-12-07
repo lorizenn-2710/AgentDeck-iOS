@@ -62,7 +62,7 @@ enum FileInspectorService {
     }
 
     static func inspectMachO(url: URL) -> MachOSummary? {
-        guard (try? requireRegularFile(url)) != nil, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard (try? WorkspaceStore.requireRegularFile(url)) != nil, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         return try? MachOInspector.inspect(handle)
     }
@@ -110,6 +110,7 @@ enum FileInspectorService {
 
     static func writeXMLToPlist(xml: String, to url: URL, format: PropertyListSerialization.PropertyListFormat) throws {
         try WorkspaceStore.requireRegularFile(url)
+        guard format == .xml || format == .binary else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
         guard xml.utf8.count <= 2_097_152 else { throw CocoaError(.fileWriteOutOfSpace) }
         let obj = try PropertyListSerialization.propertyList(from: Data(xml.utf8), options: [], format: nil)
         guard PropertyListSerialization.propertyList(obj, isValidFor: format) else { throw WorkspaceError.encodingFailed }

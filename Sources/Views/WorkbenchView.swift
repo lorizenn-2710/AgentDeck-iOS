@@ -5,7 +5,7 @@ struct WorkbenchView: View {
     @EnvironmentObject private var webServer: WebDevServerService
     @EnvironmentObject private var audio: AudioRecorderService
     @EnvironmentObject private var camera: BlackoutCameraService
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     @Environment(\.dynamicTypeSize) private var typeSize
     private var columns: [GridItem] {

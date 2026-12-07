@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import Dispatch
 
 struct PythonRunResult {
     let stdout: String
@@ -13,7 +14,10 @@ struct PythonRunResult {
     }
 }
 
-final class PythonRuntimeService {
+// The bridge control uses an atomic flag. Python execution is confined to pyQueue.
+extension PythonRunControl: @unchecked Sendable {}
+
+final class PythonRuntimeService: @unchecked Sendable {
     let sitePackagesURL: URL
     let workspace: WorkspaceStore
 

@@ -124,7 +124,9 @@ enum CodePresentation {
 
 struct DiffText: View {
     let text: String
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
+
+    init(text: String) { self.text = text }
 
     var body: some View {
         if text.hasPrefix("--- ") {

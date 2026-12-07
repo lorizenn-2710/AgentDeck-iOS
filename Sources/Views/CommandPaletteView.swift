@@ -7,7 +7,7 @@ struct CommandPaletteView: View {
     @State private var query = ""
     @State private var files: [WorkspaceFileItem] = []
     @FocusState private var searchFocused: Bool
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     private struct QuickAction: Identifiable {
         let id: String

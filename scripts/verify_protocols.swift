@@ -218,6 +218,12 @@ enum VerifyProtocols {
         precondition(tables.rows == [["a\"b"]], tables.error ?? "Wrong schema")
         let result = SQLiteInspector.query(url: url, sql: #"SELECT n, n FROM "a""b""#)
         precondition(result.rows == [["42", "42"]], result.error ?? "Wrong result")
+        let checkpointed = directory.appendingPathComponent("checkpointed.sqlite")
+        var plain: OpaquePointer?
+        precondition(sqlite3_open(checkpointed.path, &plain) == SQLITE_OK)
+        precondition(sqlite3_exec(plain, "CREATE TABLE t (n); INSERT INTO t VALUES (3);", nil, nil, nil) == SQLITE_OK)
+        precondition(sqlite3_close(plain) == SQLITE_OK)
+        precondition(SQLiteInspector.query(url: checkpointed, sql: "SELECT n FROM t").rows == [["3"]])
         for sql in ["ATTACH DATABASE ':memory:' AS extra", #"DELETE FROM "a""b""#, "PRAGMA query_only = OFF", "SELECT 1; SELECT 2", "SELECT load_extension('anything')"] {
             precondition(SQLiteInspector.query(url: url, sql: sql).error != nil, sql)
         }

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct AgentsPluginsView: View {
     @EnvironmentObject private var container: AppContainer
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
     @State private var segment = 0
     @State private var showNewAgentSheet = false
     @State private var showNewPluginSheet = false

@@ -10,7 +10,7 @@ struct VisionOCRView: View {
     @State private var isScanning = false
     @State private var scanTask: Task<Void, Never>?
     @State private var errorMessage: String?
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     var body: some View {
         ScrollView {

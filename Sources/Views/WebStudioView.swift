@@ -102,7 +102,7 @@ struct WebStudioView: View {
     @State private var portInput = "8080"
     @State private var exposeOnLAN = false
     @State private var statusAlert: String?
-    private var appearance = DeckAppearance()
+    private let appearance = DeckAppearance()
 
     private var selectedFileURL: URL? {
         guard !selectedHTML.isEmpty else { return nil }

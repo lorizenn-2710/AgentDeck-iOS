@@ -9,8 +9,8 @@ struct TerminalView: View {
     @State private var candidates: [String] = []
     @State private var message: String?
     @FocusState private var focused: Bool
-    private var appearance = DeckAppearance()
-    private var macros = ExtraKeyStorage()
+    private let appearance = DeckAppearance()
+    private let macros = ExtraKeyStorage()
     private var latestOutput: String { shell.lines.last(where: { !$0.isCommand && !$0.text.isEmpty })?.text ?? "" }
     private var latestCommand: String { shell.lines.last(where: \.isCommand)?.text ?? "" }
 
