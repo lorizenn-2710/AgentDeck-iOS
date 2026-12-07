@@ -13,10 +13,10 @@ on:
         required: false
         default: com.astrix.agentdeck
       release_version:
-        description: Release version (e.g. 0.0.1) to publish GitHub Release + SideStore/AltStore source.json
+        description: Release version (e.g. 0.0.2) to publish GitHub Release + SideStore/AltStore source.json
         type: string
         required: false
-        default: "0.0.1"
+        default: "0.0.2"
       publish_release:
         description: Publish GitHub Release & SideStore/Feather source.json
         type: boolean

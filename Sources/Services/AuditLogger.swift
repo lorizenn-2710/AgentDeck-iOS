@@ -8,6 +8,7 @@ final class AuditLogger: ObservableObject {
     private let workspace: WorkspaceStore
     private let maxEntries = 300
     private let fileName = "audit_logs.json"
+    var onEntry: ((AuditLogEntry) -> Void)?
 
     init(workspace: WorkspaceStore) {
         self.workspace = workspace
@@ -23,6 +24,7 @@ final class AuditLogger: ObservableObject {
             entries = Array(entries.prefix(maxEntries))
         }
         workspace.saveJSON(entries, fileName: fileName)
+        onEntry?(entry)
     }
 
     func clear() {

@@ -2,10 +2,12 @@ import SwiftUI
 
 struct AgentsPluginsView: View {
     @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var skills: SkillPackService
     private let appearance = DeckAppearance()
     @State private var segment = 0
     @State private var showNewAgentSheet = false
     @State private var showNewPluginSheet = false
+    @State private var showNewSkillSheet = false
     @State private var showImportSheet = false
     @State private var importJSON = ""
     @State private var importError: String?
@@ -19,9 +21,10 @@ struct AgentsPluginsView: View {
         VStack(spacing: 0) {
             Picker("View", selection: $segment) {
                 Text("Catalog").tag(0)
-                Text("PyPI (pip)").tag(1)
-                Text("AI Agents").tag(2)
-                Text("JS Tools").tag(3)
+                Text("PyPI").tag(1)
+                Text("Agents").tag(2)
+                Text("Skills").tag(3)
+                Text("JS").tag(4)
             }
             .pickerStyle(.segmented)
             .padding(10)
@@ -30,6 +33,7 @@ struct AgentsPluginsView: View {
             case 0: catalogList
             case 1: pipManagerView
             case 2: agentsList
+            case 3: skillsList
             default: pluginsList
             }
         }
@@ -37,10 +41,16 @@ struct AgentsPluginsView: View {
         .background(appearance.background)
         .navigationTitle("Packages & AI CLIs")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { refreshPip() }
+        .onAppear {
+            refreshPip()
+            skills.reload()
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("Create Custom SKILL.md", systemImage: "doc.badge.gearshape") {
+                        showNewSkillSheet = true
+                    }
                     Button("Create Custom AI Agent", systemImage: "cpu") {
                         showNewAgentSheet = true
                     }
@@ -54,6 +64,11 @@ struct AgentsPluginsView: View {
                     Image(systemName: "plus.circle.fill")
                         .foregroundStyle(appearance.accent)
                 }
+            }
+        }
+        .sheet(isPresented: $showNewSkillSheet) {
+            NewSkillSheet { id, name, summary, body in
+                try? skills.upsertSkill(id: id, name: name, summary: summary, targetAgents: ["codex", "agy", "agent-operator"], body: body)
             }
         }
         .sheet(isPresented: $showNewAgentSheet) {
@@ -245,6 +260,53 @@ struct AgentsPluginsView: View {
                     if !agent.isBuiltIn {
                         Button("Delete", role: .destructive) {
                             container.deleteAgent(id: agent.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var skillsList: some View {
+        let active = container.activeAgent
+        let activeSkills = Set(active.resolvedSkillIDs)
+        return List {
+            Section("SKILL.md Packs (Active on \(active.name))") {
+                ForEach(skills.skills) { skill in
+                    let isEnabled = activeSkills.contains(skill.id)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(skill.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(appearance.text)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { isEnabled },
+                                set: { enable in
+                                    var updated = active
+                                    var list = updated.resolvedSkillIDs
+                                    if enable && !list.contains(skill.id) { list.append(skill.id) }
+                                    else if !enable { list.removeAll { $0 == skill.id } }
+                                    updated.enabledSkillIDs = list
+                                    container.upsertAgent(updated)
+                                }
+                            ))
+                            .labelsHidden()
+                        }
+                        Text(skill.summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(skill.filePath + (skill.isBuiltIn ? " · Built-in" : " · Custom"))
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(appearance.info)
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(appearance.panel)
+                    .swipeActions {
+                        if !skill.isBuiltIn {
+                            Button("Delete", role: .destructive) {
+                                try? skills.deleteSkill(id: skill.id)
+                            }
                         }
                     }
                 }
@@ -471,6 +533,45 @@ struct NewJSPluginSheet: View {
                             version: "1.0.0"
                         )
                         onSave(plugin)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct NewSkillSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var slug = "my-custom-skill"
+    @State private var name = "Custom Capability"
+    @State private var summary = "Workspace workflow and verification skill"
+    @State private var markdownBody = "# Custom Skill\n1. Inspect workspace first.\n2. Verify outputs cleanly.\n"
+
+    let onSave: (String, String, String, String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Skill Metadata") {
+                    TextField("Skill Slug ID", text: $slug)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    TextField("Display Name", text: $name)
+                    TextField("Summary", text: $summary)
+                }
+                Section("SKILL.md Instructions") {
+                    TextEditor(text: $markdownBody)
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(minHeight: 180)
+                }
+            }
+            .navigationTitle("New SKILL.md Pack")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(slug, name, summary, markdownBody)
                         dismiss()
                     }
                 }

@@ -17,7 +17,15 @@ final class ToolRegistry {
     private let audio: AudioRecorderService
     private let audit: AuditLogger
     private let approval: AgentApproval
+    private let diagnostics: DiagnosticsStore?
+    private let skills: SkillPackService?
+    private let browser: BrowserController?
+    private let selfTester: SelfTestRunner?
     private let pluginsProvider: () -> [JSToolPlugin]
+    private let pluginUpserter: ((JSToolPlugin) -> Void)?
+    private let pluginDeleter: ((String) -> Void)?
+    private let agentUpserter: ((AgentProfile) -> Void)?
+    private let tabSelector: ((Int) -> Void)?
     private let shellExecutor: ((String) async -> (String, Bool))?
 
     init(
@@ -29,7 +37,15 @@ final class ToolRegistry {
         audio: AudioRecorderService,
         audit: AuditLogger,
         approval: AgentApproval,
+        diagnostics: DiagnosticsStore? = nil,
+        skills: SkillPackService? = nil,
+        browser: BrowserController? = nil,
+        selfTester: SelfTestRunner? = nil,
         pluginsProvider: @escaping () -> [JSToolPlugin],
+        pluginUpserter: ((JSToolPlugin) -> Void)? = nil,
+        pluginDeleter: ((String) -> Void)? = nil,
+        agentUpserter: ((AgentProfile) -> Void)? = nil,
+        tabSelector: ((Int) -> Void)? = nil,
         shellExecutor: ((String) async -> (String, Bool))? = nil
     ) {
         self.workspace = workspace
@@ -40,7 +56,15 @@ final class ToolRegistry {
         self.audio = audio
         self.audit = audit
         self.approval = approval
+        self.diagnostics = diagnostics
+        self.skills = skills
+        self.browser = browser
+        self.selfTester = selfTester
         self.pluginsProvider = pluginsProvider
+        self.pluginUpserter = pluginUpserter
+        self.pluginDeleter = pluginDeleter
+        self.agentUpserter = agentUpserter
+        self.tabSelector = tabSelector
         self.shellExecutor = shellExecutor
     }
 
@@ -297,6 +321,126 @@ final class ToolRegistry {
                 name: "list_recordings",
                 description: "List saved video recordings in the local vault with file names, sizes, and durations.",
                 parametersSchema: ["type": "object", "properties": [:]]
+            ),
+            ToolDefinition(
+                name: "web_search",
+                description: "Search the live internet (DuckDuckGo HTML) and return top titles, URLs, and snippets.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "query": ["type": "string", "description": "Search query"],
+                        "max_results": ["type": "integer", "description": "Max results (default 6, max 12)"]
+                    ],
+                    "required": ["query"]
+                ]
+            ),
+            ToolDefinition(
+                name: "web_fetch",
+                description: "Fetch a live web page (http/https) and extract readable title, text content, and links.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "url": ["type": "string", "description": "Full https:// or http:// URL"]
+                    ],
+                    "required": ["url"]
+                ]
+            ),
+            ToolDefinition(
+                name: "browser_control",
+                description: "Control the in-app WebKit Browser: navigate, search, status, console_logs, eval_js, open_tab.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "description": "navigate | search | status | console_logs | eval_js | open_tab"],
+                        "target": ["type": "string", "description": "URL, search query, or JS expression"]
+                    ],
+                    "required": ["action"]
+                ]
+            ),
+            ToolDefinition(
+                name: "app_control",
+                description: "Inspect or customize AgentDeck UI & app icon: status, set_icon (Primary|IconCyber|IconTerminal|IconStealth), set_theme, set_accent, set_font, set_font_size, set_glass, set_compact, select_tab, set_approval_policy.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "description": "Action name"],
+                        "value": ["type": "string", "description": "New value for the setting or icon"]
+                    ],
+                    "required": ["action"]
+                ]
+            ),
+            ToolDefinition(
+                name: "manage_skills",
+                description: "List, read, create/update, delete SKILL.md packs, or assign skill IDs to an agent.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "description": "list | read | upsert | delete"],
+                        "id": ["type": "string", "description": "Skill slug ID"],
+                        "name": ["type": "string", "description": "Display name"],
+                        "summary": ["type": "string", "description": "Short summary"],
+                        "body": ["type": "string", "description": "Markdown SKILL.md instructions"]
+                    ],
+                    "required": ["action"]
+                ]
+            ),
+            ToolDefinition(
+                name: "manage_plugins",
+                description: "List, create/update, or delete live JS Tool Plugins or custom AgentProfiles inside AgentDeck.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "description": "list | upsert_js_plugin | delete_js_plugin | upsert_agent"],
+                        "id": ["type": "string", "description": "Plugin or Agent ID"],
+                        "name": ["type": "string", "description": "Tool function/plugin name"],
+                        "description": ["type": "string", "description": "Tool description"],
+                        "script": ["type": "string", "description": "JS code implementing function run(args, ctx) { ... }"],
+                        "json": ["type": "string", "description": "Optional full AgentProfile or JSToolPlugin JSON object"]
+                    ],
+                    "required": ["action"]
+                ]
+            ),
+            ToolDefinition(
+                name: "run_self_test",
+                description: "Run all 10 built-in iOS runtime self-tests (CPython, SQLite, JS, HTTP, Keychain, Icons) and return results.",
+                parametersSchema: ["type": "object", "properties": [:]]
+            ),
+            ToolDefinition(
+                name: "read_diagnostics",
+                description: "Read device telemetry, recent errors/warnings/fatals, and uncaught exception crash records.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "severity": ["type": "string", "description": "Optional filter: info | warning | error | fatal"],
+                        "limit": ["type": "integer", "description": "Max entries (default 30)"]
+                    ]
+                ]
+            ),
+            ToolDefinition(
+                name: "export_fix_report",
+                description: "Run self-tests if needed and write a complete Markdown bug/telemetry report into reports/.",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "run_tests": ["type": "boolean", "description": "Whether to run fresh self-tests first (default true)"]
+                    ]
+                ]
+            ),
+            ToolDefinition(
+                name: "github_repo",
+                description: "Inspect repository files, open an issue/fix report, or push a file commit via GitHub REST API (requires GitHub PAT in System settings).",
+                parametersSchema: [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "description": "get_file | create_issue | push_patch"],
+                        "repo": ["type": "string", "description": "owner/repo (defaults to lorizenn-2710/AgentDeck-iOS)"],
+                        "path": ["type": "string", "description": "Repo file path for get_file/push_patch"],
+                        "branch": ["type": "string", "description": "Branch name (default main)"],
+                        "title": ["type": "string", "description": "Issue title or commit message"],
+                        "content": ["type": "string", "description": "Issue body or new file text content"]
+                    ],
+                    "required": ["action"]
+                ]
             )
         ]
 
@@ -688,6 +832,12 @@ final class ToolRegistry {
                 }.joined(separator: "\n")
             }
 
+        case "web_search", "web_fetch", "browser_control", "app_control", "manage_skills",
+             "manage_plugins", "run_self_test", "read_diagnostics", "export_fix_report", "github_repo":
+            let handled = await executePowerTool(name: name, args: args)
+            output = handled.output
+            succeeded = handled.succeeded
+
         default:
             if let plugin = pluginsProvider().first(where: { $0.name == name && $0.isEnabled }) {
                 let res = await jsRuntime.executePlugin(plugin, argumentsJSON: argumentsJSON)
@@ -783,5 +933,363 @@ final class ToolRegistry {
             return text
         }
         return "{}"
+    }
+
+    private func executePowerTool(name: String, args: [String: Any]) async -> (output: String, succeeded: Bool) {
+        switch name {
+        case "web_search":
+            let query = (args["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let limit = min(12, max(1, (args["max_results"] as? Int) ?? 6))
+            guard !query.isEmpty else { return ("Missing query.", false) }
+            do {
+                let results = try await WebSearchService.search(query: query, maxResults: limit)
+                if results.isEmpty { return ("No web search results returned for '\(query)'.", true) }
+                let lines = results.enumerated().map { idx, item in
+                    "\(idx + 1). \(item.title)\n   URL: \(item.url)\n   \(item.snippet)"
+                }
+                return (lines.joined(separator: "\n\n"), true)
+            } catch {
+                diagnostics?.record(.warning, .web, "web_search failed", detail: error.localizedDescription)
+                return ("web_search error: \(error.localizedDescription)", false)
+            }
+
+        case "web_fetch":
+            let url = (args["url"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            do {
+                let page = try await WebSearchService.fetchPage(urlString: url)
+                let linkSummary = page.links.prefix(10).joined(separator: "\n")
+                return ("Title: \(page.title)\nURL: \(page.url)\n\n\(page.text)\n\nLinks:\n\(linkSummary)", true)
+            } catch {
+                diagnostics?.record(.warning, .web, "web_fetch failed", detail: "\(url): \(error.localizedDescription)")
+                return ("web_fetch error: \(error.localizedDescription)", false)
+            }
+
+        case "browser_control":
+            return await executeBrowserTool(args: args)
+
+        case "app_control":
+            return await executeAppControlTool(args: args)
+
+        case "manage_skills":
+            return executeManageSkillsTool(args: args)
+
+        case "manage_plugins":
+            return await executeManagePluginsTool(args: args)
+
+        case "run_self_test":
+            guard let selfTester else { return ("SelfTestRunner unavailable.", false) }
+            let results = await selfTester.runAll()
+            let passed = results.filter(\.passed).count
+            let lines = results.map { "[\($0.passed ? "PASS" : "FAIL")] \($0.name) (\($0.durationMs)ms): \($0.detail)" }
+            return ("Self-Test: \(passed)/\(results.count) passed\n" + lines.joined(separator: "\n"), passed == results.count)
+
+        case "read_diagnostics":
+            guard let diagnostics else { return ("DiagnosticsStore unavailable.", false) }
+            let sev = (args["severity"] as? String).flatMap(DiagnosticSeverity.init(rawValue:))
+            let limit = min(100, max(1, (args["limit"] as? Int) ?? 30))
+            let telemetry = diagnostics.deviceTelemetry()
+            let events = diagnostics.recentEvents(severity: sev, limit: limit)
+            let header = telemetry.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            let body = events.map { "[\($0.severity.rawValue.uppercased())] \($0.subsystem.rawValue): \($0.summary) | \($0.detail.prefix(240))" }.joined(separator: "\n")
+            return ("Telemetry: \(header)\n\nEvents (\(events.count)):\n\(body)", true)
+
+        case "export_fix_report":
+            guard let diagnostics else { return ("DiagnosticsStore unavailable.", false) }
+            let shouldRun = (args["run_tests"] as? Bool) ?? true
+            let tests: [SelfTestCaseResult]
+            if shouldRun, let selfTester {
+                tests = await selfTester.runAll()
+            } else {
+                tests = selfTester?.lastResults ?? []
+            }
+            let report = diagnostics.generateFixReport(tests: tests)
+            return ("Saved fix report to \(report.path)\n\n\(report.markdown)", true)
+
+        case "github_repo":
+            return await executeGitHubRepoTool(args: args)
+
+        default:
+            return ("Unsupported power tool.", false)
+        }
+    }
+
+    private func executeBrowserTool(args: [String: Any]) async -> (output: String, succeeded: Bool) {
+        guard let browser else { return ("BrowserController unavailable.", false) }
+        let action = (args["action"] as? String ?? "").lowercased()
+        let target = (args["target"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch action {
+        case "navigate", "search":
+            tabSelector?(2)
+            let ok = browser.navigate(input: target, searchEngine: "duckduckgo")
+            return (ok ? "Navigating browser to: \(browser.currentURLString)" : "Invalid URL or empty query.", ok)
+        case "open_tab":
+            tabSelector?(2)
+            return ("Switched to Workbench / Web Browser tab.", true)
+        case "status":
+            return ("Title: \(browser.pageTitle)\nURL: \(browser.currentURLString)\nLoading: \(browser.isLoading)\nConsole logs: \(browser.consoleLogs.count)", true)
+        case "console_logs":
+            let lines = browser.consoleLogs.suffix(30).map { "[\($0.level)] \($0.message)" }
+            return (lines.isEmpty ? "(no browser console logs)" : lines.joined(separator: "\n"), true)
+        case "eval_js":
+            guard await approval.authorize(title: "Browser Eval JS", detail: String(target.prefix(180))) else {
+                return ("Denied by approval policy.", false)
+            }
+            let result = await browser.evaluateJS(target)
+            return (result, true)
+        default:
+            return ("Unknown browser_control action '\(action)'.", false)
+        }
+    }
+
+    private func executeAppControlTool(args: [String: Any]) async -> (output: String, succeeded: Bool) {
+        let action = (args["action"] as? String ?? "").lowercased()
+        let value = (args["value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let ud = UserDefaults.standard
+        switch action {
+        case "status":
+            let icon = AppIconManager.currentOption().rawValue
+            let theme = ud.string(forKey: "deckTheme") ?? DeckTheme.obsidian.rawValue
+            let policy = ud.string(forKey: "approvalPolicy") ?? ApprovalPolicy.askOnDestructive.rawValue
+            return ("icon=\(icon) alternateSupported=\(AppIconManager.supportsAlternateIcons) theme=\(theme) approvalPolicy=\(policy)", true)
+        case "set_icon":
+            let match = AppIconOption.allCases.first {
+                $0.rawValue.caseInsensitiveCompare(value) == .orderedSame ||
+                $0.displayName.localizedCaseInsensitiveContains(value)
+            }
+            guard let option = match else {
+                return ("Valid icon values: \(AppIconOption.allCases.map(\.rawValue).joined(separator: ", "))", false)
+            }
+            do {
+                try await AppIconManager.setIcon(option)
+                return ("App icon changed to \(option.displayName) (\(option.rawValue)).", true)
+            } catch {
+                return ("set_icon failed: \(error.localizedDescription)", false)
+            }
+        case "set_theme":
+            guard let theme = DeckTheme.allCases.first(where: { $0.rawValue.localizedCaseInsensitiveContains(value) }) else {
+                return ("Valid themes: \(DeckTheme.allCases.map(\.rawValue).joined(separator: ", "))", false)
+            }
+            ud.set(theme.rawValue, forKey: "deckTheme")
+            return ("Theme updated to \(theme.rawValue).", true)
+        case "set_accent":
+            ud.set(value, forKey: "deckAccent")
+            return ("Accent updated to \(value).", true)
+        case "set_font":
+            ud.set(value, forKey: "deckFont")
+            return ("Font updated to \(value).", true)
+        case "set_font_size":
+            guard let size = Double(value), (11...18).contains(size) else { return ("Font size must be 11...18.", false) }
+            ud.set(size, forKey: "deckFontSize")
+            return ("Font size set to \(Int(size)) pt.", true)
+        case "set_glass":
+            ud.set(["1", "true", "yes"].contains(value.lowercased()), forKey: "deckGlass")
+            return ("Liquid Glass preference updated.", true)
+        case "set_compact":
+            ud.set(["1", "true", "yes"].contains(value.lowercased()), forKey: "deckCompact")
+            return ("Compact spacing updated.", true)
+        case "select_tab":
+            guard let idx = Int(value), (0...4).contains(idx) else { return ("Tab index must be 0...4.", false) }
+            tabSelector?(idx)
+            return ("Selected tab \(idx).", true)
+        case "set_approval_policy":
+            guard let policy = ApprovalPolicy.allCases.first(where: { $0.rawValue.localizedCaseInsensitiveContains(value) }) else {
+                return ("Valid policies: \(ApprovalPolicy.allCases.map(\.rawValue).joined(separator: ", "))", false)
+            }
+            guard await approval.authorize(title: "Change Approval Policy", detail: "Set approval policy to \(policy.rawValue)", always: true) else {
+                return ("User declined policy change.", false)
+            }
+            ud.set(policy.rawValue, forKey: "approvalPolicy")
+            return ("Approval policy updated to \(policy.rawValue).", true)
+        default:
+            return ("Unknown app_control action '\(action)'.", false)
+        }
+    }
+
+    private func executeManageSkillsTool(args: [String: Any]) -> (output: String, succeeded: Bool) {
+        guard let skills else { return ("SkillPackService unavailable.", false) }
+        let action = (args["action"] as? String ?? "").lowercased()
+        let id = (args["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch action {
+        case "list":
+            let lines = skills.skills.map { "\($0.id) | \($0.name) | builtIn=\($0.isBuiltIn) | \($0.summary)" }
+            return (lines.joined(separator: "\n"), true)
+        case "read":
+            guard let skill = skills.skill(id: id) else { return ("Skill '\(id)' not found.", false) }
+            return (skill.body, true)
+        case "upsert":
+            do {
+                try skills.upsertSkill(
+                    id: id,
+                    name: args["name"] as? String ?? id,
+                    summary: args["summary"] as? String ?? "Custom Skill",
+                    targetAgents: ["codex", "agy", "agent-operator"],
+                    body: args["body"] as? String ?? ""
+                )
+                return ("Saved SKILL.md for '\(id)'.", true)
+            } catch {
+                return ("manage_skills upsert error: \(error.localizedDescription)", false)
+            }
+        case "delete":
+            do {
+                try skills.deleteSkill(id: id)
+                return ("Removed custom skill '\(id)'.", true)
+            } catch {
+                return ("manage_skills delete error: \(error.localizedDescription)", false)
+            }
+        default:
+            return ("Unknown manage_skills action '\(action)'.", false)
+        }
+    }
+
+    private func executeManagePluginsTool(args: [String: Any]) async -> (output: String, succeeded: Bool) {
+        let action = (args["action"] as? String ?? "").lowercased()
+        switch action {
+        case "list":
+            let items = pluginsProvider().map { "\($0.id) | name=\($0.name) | enabled=\($0.isEnabled) | \($0.description)" }
+            return (items.isEmpty ? "(no JS plugins)" : items.joined(separator: "\n"), true)
+        case "upsert_js_plugin":
+            if let rawJSON = args["json"] as? String, !rawJSON.isEmpty,
+               let data = rawJSON.data(using: .utf8),
+               let parsed = try? JSONDecoder().decode(JSToolPlugin.self, from: data) {
+                pluginUpserter?(parsed)
+                return ("Installed JS plugin '\(parsed.name)'.", true)
+            }
+            let toolName = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let script = args["script"] as? String ?? ""
+            guard toolName.range(of: "^[A-Za-z_][A-Za-z0-9_-]{0,63}$", options: .regularExpression) != nil,
+                  !script.isEmpty else {
+                return ("Provide valid tool 'name' and JS 'script' implementing run(args, ctx).", false)
+            }
+            let plugin = JSToolPlugin(
+                id: (args["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "plugin-\(toolName)",
+                name: toolName,
+                description: args["description"] as? String ?? "Agent-authored JS tool",
+                parameters: [ToolParameterSpec(name: "input", type: "string", description: "Tool input string or JSON", required: false)],
+                script: script,
+                isEnabled: true,
+                version: "1.0.0"
+            )
+            pluginUpserter?(plugin)
+            return ("Installed JS plugin '\(plugin.name)'.", true)
+        case "delete_js_plugin":
+            let id = (args["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty else { return ("Missing plugin id.", false) }
+            pluginDeleter?(id)
+            return ("Deleted plugin '\(id)'.", true)
+        case "upsert_agent":
+            guard let rawJSON = args["json"] as? String,
+                  let data = rawJSON.data(using: .utf8),
+                  let profile = try? JSONDecoder().decode(AgentProfile.self, from: data) else {
+                return ("Provide valid 'json' matching AgentProfile.", false)
+            }
+            guard await approval.authorize(title: "Install/Update AgentProfile", detail: "Save agent '\(profile.name)' (\(profile.id))", always: true) else {
+                return ("Declined by approval policy.", false)
+            }
+            agentUpserter?(profile)
+            return ("Saved AgentProfile '\(profile.name)'.", true)
+        default:
+            return ("Unknown manage_plugins action '\(action)'.", false)
+        }
+    }
+
+    private func executeGitHubRepoTool(args: [String: Any]) async -> (output: String, succeeded: Bool) {
+        let token = KeychainStore.shared.load("provider.github.pat")
+        guard !token.isEmpty else {
+            return ("Configure GitHub Personal Access Token in System → GitHub Self-Update Token first.", false)
+        }
+        let repo = (args["repo"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "lorizenn-2710/AgentDeck-iOS"
+        let action = (args["action"] as? String ?? "").lowercased()
+        let branch = (args["branch"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "main"
+        let path = (args["path"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+        guard repo.range(of: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else {
+            return ("Invalid owner/repo format.", false)
+        }
+
+        switch action {
+        case "get_file":
+            guard let url = BoundedHTTP.url("https://api.github.com/repos/\(repo)/contents/\(path)?ref=\(branch)", schemes: ["https"]) else {
+                return ("Invalid path.", false)
+            }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            do {
+                let (data, http) = try await BoundedHTTP.load(req, limit: 1_000_000)
+                guard (200...299).contains(http.statusCode),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let encoded = obj["content"] as? String,
+                      let decoded = Data(base64Encoded: encoded.replacingOccurrences(of: "\n", with: "")),
+                      let text = String(data: decoded, encoding: .utf8) else {
+                    return ("GitHub get_file HTTP \(http.statusCode)", false)
+                }
+                let sha = obj["sha"] as? String ?? ""
+                return ("SHA: \(sha)\n\n\(String(text.prefix(14_000)))", true)
+            } catch {
+                return ("GitHub error: \(error.localizedDescription)", false)
+            }
+
+        case "create_issue":
+            guard let url = BoundedHTTP.url("https://api.github.com/repos/\(repo)/issues", schemes: ["https"]) else {
+                return ("Invalid URL.", false)
+            }
+            let title = args["title"] as? String ?? "AgentDeck Auto Fix Report"
+            let body = args["content"] as? String ?? ""
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["title": title, "body": body])
+            do {
+                let (data, http) = try await BoundedHTTP.load(req, limit: 256_000)
+                let htmlURL = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["html_url"] as? String) ?? ""
+                return ("HTTP \(http.statusCode) \(htmlURL)", (200...299).contains(http.statusCode))
+            } catch {
+                return ("GitHub create_issue error: \(error.localizedDescription)", false)
+            }
+
+        case "push_patch":
+            guard !path.isEmpty,
+                  await approval.authorize(title: "Push Patch to GitHub", detail: "Commit update to \(repo):\(path) on \(branch)", always: true),
+                  let getURL = BoundedHTTP.url("https://api.github.com/repos/\(repo)/contents/\(path)?ref=\(branch)", schemes: ["https"]) else {
+                return ("Missing path or declined approval.", false)
+            }
+            var getReq = URLRequest(url: getURL, timeoutInterval: 20)
+            getReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            getReq.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            do {
+                var existingSHA: String?
+                let (getData, getHTTP) = try await BoundedHTTP.load(getReq, limit: 512_000)
+                if (200...299).contains(getHTTP.statusCode),
+                   let obj = try? JSONSerialization.jsonObject(with: getData) as? [String: Any] {
+                    existingSHA = obj["sha"] as? String
+                }
+                let content = args["content"] as? String ?? ""
+                var payload: [String: Any] = [
+                    "message": args["title"] as? String ?? "AgentDeck autonomous patch: \(path)",
+                    "content": Data(content.utf8).base64EncodedString(),
+                    "branch": branch
+                ]
+                if let existingSHA { payload["sha"] = existingSHA }
+                guard let putURL = BoundedHTTP.url("https://api.github.com/repos/\(repo)/contents/\(path)", schemes: ["https"]) else {
+                    return ("Invalid URL.", false)
+                }
+                var putReq = URLRequest(url: putURL, timeoutInterval: 25)
+                putReq.httpMethod = "PUT"
+                putReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                putReq.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                putReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                putReq.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+                let (putData, putHTTP) = try await BoundedHTTP.load(putReq, limit: 256_000)
+                let respText = String(data: putData.prefix(500), encoding: .utf8) ?? ""
+                return ("HTTP \(putHTTP.statusCode)\n\(respText)", (200...299).contains(putHTTP.statusCode))
+            } catch {
+                return ("GitHub push_patch error: \(error.localizedDescription)", false)
+            }
+
+        default:
+            return ("Unknown github_repo action '\(action)'.", false)
+        }
     }
 }

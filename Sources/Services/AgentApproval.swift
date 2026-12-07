@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 enum ApprovalPolicy: String, CaseIterable, Identifiable {
     case auto = "Auto"
     case askOnDestructive = "Ask on Destructive"
+    case fullAutonomous = "Full Autonomous"
     var id: Self { self }
 }
 
@@ -24,7 +25,9 @@ final class AgentApproval: ObservableObject {
 
     func authorize(title: String, detail: String, always: Bool = false) async -> Bool {
         guard !Task.isCancelled, canAuthorize() else { return false }
-        if !always && UserDefaults.standard.string(forKey: "approvalPolicy") == ApprovalPolicy.auto.rawValue { return true }
+        let policy = UserDefaults.standard.string(forKey: "approvalPolicy")
+        if policy == ApprovalPolicy.fullAutonomous.rawValue { return true }
+        if !always && policy == ApprovalPolicy.auto.rawValue { return true }
         guard UIApplication.shared.applicationState == .active, pending == nil else { return false }
         let prompt = ApprovalRequest(title: title, detail: detail)
         return await withTaskCancellationHandler {

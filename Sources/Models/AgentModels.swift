@@ -16,6 +16,46 @@ enum ProviderKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum ProviderAuthMode: String, Codable, CaseIterable, Identifiable {
+    case apiKey = "api_key"
+    case oauthPKCE = "oauth_pkce"
+    case remoteBridge = "remote_bridge"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .apiKey: return "API Key"
+        case .oauthPKCE: return "OAuth 2.0 Sign-In"
+        case .remoteBridge: return "Remote PC CLI Bridge"
+        }
+    }
+}
+
+struct OAuthConfig: Codable, Equatable {
+    var clientID: String
+    var authorizeURL: String
+    var tokenURL: String
+    var scopes: String
+    var redirectURI: String
+
+    static let googleGeminiPreset = OAuthConfig(
+        clientID: "",
+        authorizeURL: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenURL: "https://oauth2.googleapis.com/token",
+        scopes: "https://www.googleapis.com/auth/generative-language.retriever openid email",
+        redirectURI: "agentdeck://oauth/google"
+    )
+
+    static let openAIPreset = OAuthConfig(
+        clientID: "",
+        authorizeURL: "https://auth.openai.com/oauth/authorize",
+        tokenURL: "https://auth.openai.com/oauth/token",
+        scopes: "openid profile email offline_access",
+        redirectURI: "agentdeck://oauth/openai"
+    )
+}
+
 struct ProviderConfig: Codable, Identifiable, Equatable {
     var id: String
     var name: String
@@ -24,6 +64,11 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
     var defaultModel: String
     var apiKeyKeychainID: String
     var extraHeaders: [String: String]
+    var authMode: ProviderAuthMode?
+    var oauth: OAuthConfig?
+    var remoteCommandName: String?
+
+    var resolvedAuthMode: ProviderAuthMode { authMode ?? .apiKey }
 
     static let builtInDefaults: [ProviderConfig] = [
         ProviderConfig(
@@ -33,7 +78,10 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
             baseURL: "https://api.openai.com/v1",
             defaultModel: "gpt-4.1",
             apiKeyKeychainID: "provider.openai.key",
-            extraHeaders: [:]
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: .openAIPreset,
+            remoteCommandName: "codex"
         ),
         ProviderConfig(
             id: "gemini",
@@ -42,7 +90,10 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
             baseURL: "https://generativelanguage.googleapis.com/v1beta",
             defaultModel: "gemini-2.5-flash",
             apiKeyKeychainID: "provider.gemini.key",
-            extraHeaders: [:]
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: .googleGeminiPreset,
+            remoteCommandName: "agy"
         ),
         ProviderConfig(
             id: "openrouter",
@@ -51,7 +102,10 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
             baseURL: "https://openrouter.ai/api/v1",
             defaultModel: "openai/gpt-4.1-mini",
             apiKeyKeychainID: "provider.openrouter.key",
-            extraHeaders: ["X-Title": "AgentDeck iOS"]
+            extraHeaders: ["X-Title": "AgentDeck iOS"],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
         ),
         ProviderConfig(
             id: "ollama_lan",
@@ -60,7 +114,10 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
             baseURL: "http://192.168.1.10:11434/v1",
             defaultModel: "qwen2.5-coder:7b",
             apiKeyKeychainID: "provider.ollama.key",
-            extraHeaders: [:]
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
         ),
         ProviderConfig(
             id: "apple_on_device",
@@ -69,9 +126,57 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
             baseURL: "local://foundation-models",
             defaultModel: "apple-system-default",
             apiKeyKeychainID: "provider.apple.none",
-            extraHeaders: [:]
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
         )
     ]
+}
+
+struct AgentDisplayStyle: Codable, Equatable {
+    var accentHex: UInt32
+    var secondaryHex: UInt32
+    var fontFamily: String
+    var fontScale: Double
+    var showThinkingBlocks: Bool
+    var compactToolCards: Bool
+
+    static let codexDefault = AgentDisplayStyle(
+        accentHex: 0x10A37F,
+        secondaryHex: 0x34D399,
+        fontFamily: "Menlo",
+        fontScale: 1.0,
+        showThinkingBlocks: false,
+        compactToolCards: true
+    )
+
+    static let agyDefault = AgentDisplayStyle(
+        accentHex: 0x38BDF8,
+        secondaryHex: 0x818CF8,
+        fontFamily: "System",
+        fontScale: 1.0,
+        showThinkingBlocks: true,
+        compactToolCards: false
+    )
+
+    static let operatorDefault = AgentDisplayStyle(
+        accentHex: 0xF59E0B,
+        secondaryHex: 0xFBBF24,
+        fontFamily: "System",
+        fontScale: 1.0,
+        showThinkingBlocks: true,
+        compactToolCards: true
+    )
+
+    static let cameraDefault = AgentDisplayStyle(
+        accentHex: 0xFB7185,
+        secondaryHex: 0xF43F5E,
+        fontFamily: "System",
+        fontScale: 1.0,
+        showThinkingBlocks: false,
+        compactToolCards: true
+    )
 }
 
 struct AgentProfile: Codable, Identifiable, Equatable {
@@ -86,8 +191,37 @@ struct AgentProfile: Codable, Identifiable, Equatable {
     var temperature: Double
     var maxSteps: Int
     var isBuiltIn: Bool
+    var displayStyle: AgentDisplayStyle?
+    var enabledSkillIDs: [String]?
+
+    var resolvedStyle: AgentDisplayStyle {
+        if let displayStyle { return displayStyle }
+        switch id {
+        case "codex": return .codexDefault
+        case "agy": return .agyDefault
+        case "agent-camera": return .cameraDefault
+        default: return .operatorDefault
+        }
+    }
+
+    var resolvedSkillIDs: [String] {
+        if let enabledSkillIDs { return enabledSkillIDs }
+        switch id {
+        case "codex": return ["codex-patch-engineer", "ios-self-tester", "web-researcher"]
+        case "agy": return ["agy-architect", "ios-self-tester", "web-researcher", "app-builder"]
+        case "agent-operator": return ["ios-self-tester", "web-researcher", "app-builder"]
+        default: return []
+        }
+    }
 
     static let studioTools = ["web_server", "inspect_file", "audio_transcribe", "ocr_image", "web_pkg_install"]
+
+    static let powerTools = [
+        "web_search", "web_fetch", "browser_control", "app_control",
+        "manage_skills", "manage_plugins",
+        "run_self_test", "read_diagnostics", "export_fix_report",
+        "github_repo"
+    ]
 
     static let fullDeveloperTools: [String] = [
         "sh", "run_python", "pip_install", "eval_js",
@@ -95,7 +229,7 @@ struct AgentProfile: Codable, Identifiable, Equatable {
         "read_file", "write_file", "edit_file", "delete_file",
         "http_request", "kv_get", "kv_set",
         "device_status", "camera_status", "start_blackout_recording", "stop_recording", "list_recordings"
-    ] + studioTools
+    ] + studioTools + powerTools
 
     static let builtInDefaults: [AgentProfile] = [
         AgentProfile(
@@ -105,15 +239,17 @@ struct AgentProfile: Codable, Identifiable, Equatable {
             icon: "chevron.left.forwardslash.chevron.right",
             systemPrompt: """
             You are Codex running inside AgentDeck's Termux-style iOS 27 workspace.
-            You have real native CPython 3.13 (`run_python`, `pip_install`), JavaScriptCore (`eval_js`), POSIX shell with pipes/git (`sh`), and full file editing tools (`read_file`, `write_file`, `edit_file`, `glob_files`, `grep_search`).
-            Always inspect files before editing, apply minimal exact edits via `edit_file`, verify code by executing it with `run_python` or `sh`, and report concrete outputs.
+            You have real native CPython 3.13 (`run_python`, `pip_install`), JavaScriptCore (`eval_js`), POSIX shell (`sh`), full file editing (`read_file`, `write_file`, `edit_file`), live web search/browser (`web_search`, `web_fetch`, `browser_control`), app self-control (`app_control`, `manage_skills`, `manage_plugins`), and full-stack diagnostics (`run_self_test`, `read_diagnostics`, `export_fix_report`, `github_repo`).
+            Always inspect files before editing, apply exact edits, verify by executing tests, and capture fix reports for any failure.
             """,
             providerID: "openai",
             modelOverride: "",
             enabledTools: fullDeveloperTools,
             temperature: 0.2,
-            maxSteps: 14,
-            isBuiltIn: true
+            maxSteps: 18,
+            isBuiltIn: true,
+            displayStyle: .codexDefault,
+            enabledSkillIDs: ["codex-patch-engineer", "ios-self-tester", "web-researcher"]
         ),
         AgentProfile(
             id: "agy",
@@ -122,15 +258,17 @@ struct AgentProfile: Codable, Identifiable, Equatable {
             icon: "sparkles",
             systemPrompt: """
             You are AGY (Antigravity Gemini CLI) running inside AgentDeck on iOS 27.
-            You have real embedded CPython 3.13 (`run_python`, `pip_install`), JavaScriptCore (`eval_js`), Termux-style shell (`sh` with pipes, git, curl, python3, pip), and complete workspace editing tools (`read_file`, `write_file`, `edit_file`, `glob_files`, `grep_search`).
-            Plan concisely, execute tools directly, verify results by running Python/shell checks, and never claim unverified execution.
+            You have real embedded CPython 3.13 (`run_python`, `pip_install`), JavaScriptCore (`eval_js`), Termux-style shell (`sh`), full workspace editing (`read_file`, `write_file`, `edit_file`), live Web Search & In-App Browser (`web_search`, `web_fetch`, `browser_control`), UI/icon/plugin/skill customization (`app_control`, `manage_skills`, `manage_plugins`), and full self-testing + diagnostics (`run_self_test`, `read_diagnostics`, `export_fix_report`, `github_repo`).
+            Plan concisely, execute tools directly, verify results by running Python/shell/self-tests, and never claim unverified execution.
             """,
             providerID: "gemini",
             modelOverride: "",
             enabledTools: fullDeveloperTools,
             temperature: 0.2,
-            maxSteps: 14,
-            isBuiltIn: true
+            maxSteps: 18,
+            isBuiltIn: true,
+            displayStyle: .agyDefault,
+            enabledSkillIDs: ["agy-architect", "ios-self-tester", "web-researcher", "app-builder"]
         ),
         AgentProfile(
             id: "agent-operator",
@@ -138,15 +276,17 @@ struct AgentProfile: Codable, Identifiable, Equatable {
             role: "General Workspace, Camera & Automation Agent",
             icon: "cpu.fill",
             systemPrompt: """
-            You are System Operator running inside AgentDeck on iOS 27. You have access to Python 3.13, Termux shell, files, HTTP, Blackout Camera control, and user-installed plugins.
+            You are System Operator running inside AgentDeck on iOS 27. You have full access to Python 3.13, Termux shell, files, web search/browser, app customization, self-tests, diagnostics, Blackout Camera, and JS plugins.
             Always use tools to inspect state and verify actions.
             """,
             providerID: "openai",
             modelOverride: "",
             enabledTools: fullDeveloperTools,
             temperature: 0.3,
-            maxSteps: 10,
-            isBuiltIn: true
+            maxSteps: 14,
+            isBuiltIn: true,
+            displayStyle: .operatorDefault,
+            enabledSkillIDs: ["ios-self-tester", "web-researcher", "app-builder"]
         ),
         AgentProfile(
             id: "agent-camera",
@@ -165,7 +305,9 @@ struct AgentProfile: Codable, Identifiable, Equatable {
             ],
             temperature: 0.2,
             maxSteps: 5,
-            isBuiltIn: true
+            isBuiltIn: true,
+            displayStyle: .cameraDefault,
+            enabledSkillIDs: []
         )
     ]
 }

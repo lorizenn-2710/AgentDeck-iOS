@@ -173,6 +173,13 @@ enum VerifyProtocols {
         for url in ["https://other.example/file.js", "../../pkg", "test%2Fabc", "react?foo", "react\n"] {
             precondition(WebPackageInstaller.source(for: url) == nil)
         }
+        precondition(WebSearchParser.normalizeInputToURL("apple.com")?.absoluteString == "https://apple.com")
+        precondition(WebSearchParser.normalizeInputToURL("swift programming")?.host == "duckduckgo.com")
+        let ddgHTML = #"<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdocs">Example &amp; Docs</a><a class="result__snippet">Fast iOS guide</a>"#
+        let parsedSearch = WebSearchParser.parseDuckDuckGoHTML(ddgHTML)
+        precondition(parsedSearch.count == 1 && parsedSearch[0].url == "https://example.org/docs" && parsedSearch[0].title == "Example & Docs" && parsedSearch[0].snippet == "Fast iOS guide")
+        let page = WebSearchParser.extractReadablePage(html: "<html><head><title>Hello</title><script>evil()</script></head><body><p>Body &amp; Text</p><a href=\"/sub\">Link</a></body></html>", baseURL: URL(string: "https://example.org")!)
+        precondition(page.title == "Hello" && !page.text.contains("evil") && page.text.contains("Body & Text") && page.links == ["https://example.org/sub"])
     }
 
     private static func machO() throws {

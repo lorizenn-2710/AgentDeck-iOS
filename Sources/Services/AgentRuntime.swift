@@ -15,13 +15,26 @@ final class AgentRuntime {
     private let toolRegistry: ToolRegistry
     private let audit: AuditLogger
     private let workspace: WorkspaceStore
+    private let diagnostics: DiagnosticsStore?
+    private let skills: SkillPackService?
+    private let authSession: AuthSessionService?
     private let transport: URLSession
     private var activeCheckpoints = Set<String>()
 
-    init(toolRegistry: ToolRegistry, audit: AuditLogger, workspace: WorkspaceStore) {
+    init(
+        toolRegistry: ToolRegistry,
+        audit: AuditLogger,
+        workspace: WorkspaceStore,
+        diagnostics: DiagnosticsStore? = nil,
+        skills: SkillPackService? = nil,
+        authSession: AuthSessionService? = nil
+    ) {
         self.toolRegistry = toolRegistry
         self.audit = audit
         self.workspace = workspace
+        self.diagnostics = diagnostics
+        self.skills = skills
+        self.authSession = authSession
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForResource = 300
         transport = URLSession(configuration: configuration, delegate: PrivateHTTPSessionDelegate(), delegateQueue: nil)
@@ -48,6 +61,7 @@ final class AgentRuntime {
             let saved = resume ? workspace.loadJSON(AgentCheckpoint.self, fileName: checkpointFile) : nil
             let storedModel = saved?.model
             let model = storedModel ?? (modelOverride.isEmpty ? provider.defaultModel : modelOverride)
+            let maxLimit = UserDefaults.standard.string(forKey: "approvalPolicy") == ApprovalPolicy.fullAutonomous.rawValue ? 64 : 32
             let connection = "\(provider.id)|\(provider.kind.rawValue)|\(provider.baseURL)|\(model)"
             let checkpoint: AgentCheckpoint
             if resume {
@@ -55,7 +69,10 @@ final class AgentRuntime {
                 checkpoint = saved
             } else {
                 checkpoint = AgentCheckpoint(user: user, connection: connection,
-                    model: model, maxSteps: min(32, max(1, maxStepsOverride ?? agent.maxSteps)))
+                    model: model, maxSteps: min(maxLimit, max(1, maxStepsOverride ?? agent.maxSteps)))
+            }
+            if provider.resolvedAuthMode == .remoteBridge {
+                return await runRemoteBridgeTurn(agent: agent, provider: provider, checkpoint: checkpoint, onStream: onStream, onStatus: onStatus)
             }
             if provider.kind == .appleFoundation {
                 return await runOnDevice(agent: agent, history: history, checkpoint: checkpoint,
@@ -64,7 +81,7 @@ final class AgentRuntime {
             return await runWebTurn(
                 agent: agent, provider: provider, model: model, history: history,
                 checkpoint: checkpoint, file: checkpointFile,
-                maxSteps: min(32, max(1, checkpoint.maxSteps ?? maxStepsOverride ?? agent.maxSteps)),
+                maxSteps: min(maxLimit, max(1, checkpoint.maxSteps ?? maxStepsOverride ?? agent.maxSteps)),
                 onStream: onStream, onStatus: onStatus
             )
         }
@@ -91,14 +108,21 @@ final class AgentRuntime {
             try AgentTurnPolicy.validate(state, gemini: gemini, maxSteps: maxSteps)
             if let answer = state.answer { return completed(answer, state: state) }
             try workspace.saveCheckpoint(state, named: file)
-            let apiKey = KeychainStore.shared.load(provider.apiKeyKeychainID)
-            var request = try makeRequest(provider: provider, model: model, key: apiKey)
+            let isOAuth = provider.resolvedAuthMode == .oauthPKCE
+            let apiKey: String
+            if isOAuth, let bearer = await authSession?.validBearerToken(for: provider), !bearer.isEmpty {
+                apiKey = bearer
+            } else {
+                apiKey = KeychainStore.shared.load(provider.apiKeyKeychainID)
+            }
+            var request = try makeRequest(provider: provider, model: model, key: apiKey, useBearerForGemini: isOAuth)
             let current = try userFrame(state.user, gemini: gemini)
             let definitions = gemini
                 ? toolRegistry.geminiFunctionDeclarations(allowedNames: allowed)
                 : toolRegistry.openAIToolsPayload(allowedNames: allowed)
             let budget = provider.id == "ollama_lan" ? 8_000 : 24_000
-            let instruction = agent.systemPrompt + "\n" + AgentTurnPolicy.strategyInstruction
+            let skillBlock = skills?.composedPrompt(for: agent) ?? ""
+            let instruction = agent.systemPrompt + skillBlock + "\n" + AgentTurnPolicy.strategyInstruction
             var older: [[[String: Any]]] = []
             var historyBudget = budget
             for pair in AgentTurnPolicy.historyTurns(history, before: state.user).reversed() {
@@ -222,7 +246,31 @@ final class AgentRuntime {
         }
     }
 
-    private func makeRequest(provider: ProviderConfig, model: String, key: String) throws -> URLRequest {
+    private func runRemoteBridgeTurn(
+        agent: AgentProfile,
+        provider: ProviderConfig,
+        checkpoint: AgentCheckpoint,
+        onStream: (String) -> Void,
+        onStatus: (String) -> Void
+    ) async -> AgentTurnResult {
+        let cmd = (provider.remoteCommandName ?? agent.id).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else {
+            diagnostics?.record(.error, .auth, "Missing Remote CLI command for \(provider.name)")
+            return failure("Configure Remote CLI command name in System settings.")
+        }
+        onStatus("Running '\(cmd)' on Remote PC Bridge…")
+        let (output, succeeded) = await RemoteHostBridge.run(arguments: [cmd, checkpoint.user.content])
+        if !succeeded {
+            diagnostics?.record(.error, .auth, "Remote PC Bridge '\(cmd)' failed", detail: output)
+            return failure("Remote PC CLI '\(cmd)' error:\n\(output)")
+        }
+        onStream(output)
+        var state = checkpoint
+        state.answer = output.isEmpty ? "(Remote CLI completed with empty output)" : output
+        return completed(state.answer ?? "", state: state)
+    }
+
+    private func makeRequest(provider: ProviderConfig, model: String, key: String, useBearerForGemini: Bool = false) throws -> URLRequest {
         guard var endpoint = URLComponents(string: provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
               endpoint.host != nil, endpoint.user == nil, endpoint.password == nil,
               endpoint.query == nil, endpoint.fragment == nil,
@@ -230,7 +278,8 @@ final class AgentRuntime {
         else { throw URLError(.badURL) }
         let gemini = provider.kind == .geminiNative
         if key.isEmpty && (gemini || endpoint.host == "api.openai.com") {
-            throw NSError(domain: "AgentDeck.Provider", code: 1, userInfo: [NSLocalizedDescriptionKey: "Configure the API key in System."])
+            let modeHint = provider.resolvedAuthMode == .oauthPKCE ? "Sign in via OAuth in System settings." : "Configure the API key or OAuth in System settings."
+            throw NSError(domain: "AgentDeck.Provider", code: 1, userInfo: [NSLocalizedDescriptionKey: modeHint])
         }
         if gemini {
             guard model.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else { throw URLError(.badURL) }
@@ -250,7 +299,8 @@ final class AgentRuntime {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if !key.isEmpty {
-            request.setValue(gemini ? key : "Bearer \(key)", forHTTPHeaderField: gemini ? "x-goog-api-key" : "Authorization")
+            let useBearer = !gemini || useBearerForGemini
+            request.setValue(useBearer ? "Bearer \(key)" : key, forHTTPHeaderField: useBearer ? "Authorization" : "x-goog-api-key")
         }
         return request
     }

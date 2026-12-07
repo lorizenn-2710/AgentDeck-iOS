@@ -9,6 +9,30 @@ struct WebConsoleEntry: Identifiable, Equatable {
     let timestamp = Date()
 }
 
+private enum ConsoleInjection {
+    static let script = """
+    (function() {
+      if (window.__agentDeckHooked) return;
+      window.__agentDeckHooked = true;
+      function send(level, args) {
+        try {
+          var msg = Array.prototype.slice.call(args).map(function(a) {
+            return typeof a === 'object' ? JSON.stringify(a) : String(a);
+          }).join(' ');
+          window.webkit.messageHandlers.agentDeckConsole.postMessage({ level: level, message: msg });
+        } catch (e) {}
+      }
+      ['log', 'warn', 'error'].forEach(function(lvl) {
+        var orig = console[lvl];
+        console[lvl] = function() { send(lvl, arguments); if (orig) orig.apply(console, arguments); };
+      });
+      window.addEventListener('error', function(ev) {
+        send('error', [ev.message + ' (' + (ev.filename || '') + ':' + (ev.lineno || 0) + ')']);
+      });
+    })();
+    """
+}
+
 struct LiveWebViewRepresentable: UIViewRepresentable {
     let fileURL: URL?
     let serverURL: URL?
@@ -19,26 +43,7 @@ struct LiveWebViewRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let controller = WKUserContentController()
-        let bridgeJS = """
-        (function() {
-          function send(level, args) {
-            try {
-              var msg = Array.prototype.slice.call(args).map(function(a) {
-                return typeof a === 'object' ? JSON.stringify(a) : String(a);
-              }).join(' ');
-              window.webkit.messageHandlers.agentDeckConsole.postMessage({ level: level, message: msg });
-            } catch (e) {}
-          }
-          ['log', 'warn', 'error'].forEach(function(lvl) {
-            var orig = console[lvl];
-            console[lvl] = function() { send(lvl, arguments); if (orig) orig.apply(console, arguments); };
-          });
-          window.addEventListener('error', function(ev) {
-            send('error', [ev.message + ' (' + (ev.filename || '') + ':' + (ev.lineno || 0) + ')']);
-          });
-        })();
-        """
-        controller.addUserScript(WKUserScript(source: bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: ConsoleInjection.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(context.coordinator, name: "agentDeckConsole")
 
         let config = WKWebViewConfiguration()
@@ -89,16 +94,135 @@ struct LiveWebViewRepresentable: UIViewRepresentable {
     }
 }
 
+struct InteractiveBrowserWebView: UIViewRepresentable {
+    @ObservedObject var controller: BrowserController
+
+    func makeCoordinator() -> Coordinator { Coordinator(controller: controller) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let userContent = WKUserContentController()
+        userContent.addUserScript(WKUserScript(source: ConsoleInjection.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        userContent.add(context.coordinator, name: "agentDeckConsole")
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = userContent
+        config.websiteDataStore = .default()
+        config.allowsInlineMediaPlayback = true
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        webView.allowsBackForwardNavigationGestures = true
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+
+        if let initial = URL(string: controller.currentURLString) {
+            webView.load(URLRequest(url: initial))
+        }
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        if context.coordinator.lastNavNonce != controller.pendingNavigationNonce,
+           let action = controller.pendingNavigation {
+            context.coordinator.lastNavNonce = controller.pendingNavigationNonce
+            switch action {
+            case .loadURL(let url): webView.load(URLRequest(url: url))
+            case .goBack: if webView.canGoBack { webView.goBack() }
+            case .goForward: if webView.canGoForward { webView.goForward() }
+            case .reload: webView.reload()
+            }
+        }
+        if let pendingJS = controller.pendingJSRequest,
+           context.coordinator.lastJSID != pendingJS.id {
+            context.coordinator.lastJSID = pendingJS.id
+            webView.evaluateJavaScript(pendingJS.script) { value, error in
+                let output: String
+                if let error {
+                    output = "JS Error: \(error.localizedDescription)"
+                } else if let value {
+                    output = String(describing: value)
+                } else {
+                    output = "undefined"
+                }
+                Task { @MainActor in
+                    self.controller.completeJS(id: pendingJS.id, result: String(output.prefix(8_000)))
+                }
+            }
+        }
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.stopLoading()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "agentDeckConsole")
+        webView.navigationDelegate = nil
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        let controller: BrowserController
+        var lastNavNonce = -1
+        var lastJSID: UUID?
+
+        init(controller: BrowserController) {
+            self.controller = controller
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any],
+                  let level = body["level"] as? String,
+                  let text = body["message"] as? String else { return }
+            controller.appendConsole(WebConsoleEntry(level: level, message: AgentTurnPolicy.clip(text, bytes: 2_000)))
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            controller.isLoading = true
+            syncState(webView)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            controller.isLoading = false
+            syncState(webView)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            controller.isLoading = false
+            syncState(webView)
+            controller.appendConsole(WebConsoleEntry(level: "error", message: error.localizedDescription))
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            controller.isLoading = false
+            syncState(webView)
+            controller.appendConsole(WebConsoleEntry(level: "error", message: error.localizedDescription))
+        }
+
+        private func syncState(_ webView: WKWebView) {
+            if let urlStr = webView.url?.absoluteString {
+                controller.currentURLString = urlStr
+                controller.omnibarText = urlStr
+            }
+            if let title = webView.title, !title.isEmpty {
+                controller.pageTitle = title
+            }
+            controller.canGoBack = webView.canGoBack
+            controller.canGoForward = webView.canGoForward
+        }
+    }
+}
+
 struct WebStudioView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var webServer: WebDevServerService
+    @EnvironmentObject private var browser: BrowserController
     @Environment(\.openURL) private var openURL
 
+    @State private var studioMode = 0 // 0 = Web Browser, 1 = Local Studio
     @State private var htmlFiles: [String] = []
-    @State private var selectedHTML: String = ""
+    @State private var selectedHTML = ""
     @State private var reloadToken = 0
     @State private var consoleLogs: [WebConsoleEntry] = []
-    @State private var showConsole = true
+    @State private var showConsole = false
+    @State private var jsCommandInput = ""
     @State private var portInput = "8080"
     @State private var exposeOnLAN = false
     @State private var statusAlert: String?
@@ -117,7 +241,106 @@ struct WebStudioView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top Studio Bar
+            modeHeaderBar
+            if studioMode == 0 {
+                browserModeContent
+            } else {
+                localStudioContent
+            }
+            if showConsole {
+                devToolsDrawer
+            }
+        }
+        .navigationTitle(studioMode == 0 ? "Web Browser" : "Web Studio")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { refreshHTMLFiles() }
+        .alert("Web Studio", isPresented: Binding(get: { statusAlert != nil }, set: { if !$0 { statusAlert = nil } })) {
+            Button("OK") { statusAlert = nil }
+        } message: { Text(statusAlert ?? "") }
+    }
+
+    private var modeHeaderBar: some View {
+        HStack(spacing: 8) {
+            Picker("Mode", selection: $studioMode) {
+                Text("Web Browser").tag(0)
+                Text("Local Studio").tag(1)
+            }
+            .pickerStyle(.segmented)
+
+            Button {
+                showConsole.toggle()
+            } label: {
+                Image(systemName: "terminal")
+                    .foregroundStyle(showConsole ? appearance.accent : .secondary)
+                    .frame(width: 32, height: 32)
+                    .background(appearance.panel, in: Circle())
+            }
+            .accessibilityLabel("Toggle DevTools console")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(appearance.background)
+        .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
+    }
+
+    private var browserModeContent: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    Button { browser.goBack() } label: { Image(systemName: "chevron.left") }
+                        .disabled(!browser.canGoBack)
+                    Button { browser.goForward() } label: { Image(systemName: "chevron.right") }
+                        .disabled(!browser.canGoForward)
+
+                    TextField("Search DuckDuckGo or enter URL…", text: $browser.omnibarText)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption.monospaced())
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.go)
+                        .onSubmit {
+                            if !browser.navigate(input: browser.omnibarText) {
+                                statusAlert = "Enter a search query or URL."
+                            }
+                        }
+
+                    Button { browser.reload() } label: {
+                        Image(systemName: browser.isLoading ? "xmark" : "arrow.clockwise")
+                    }
+
+                    Menu {
+                        Button("Bookmark Page", systemImage: "bookmark") {
+                            browser.addBookmark(title: browser.pageTitle, url: browser.currentURLString)
+                        }
+                        Button("Send Page & Errors to Agent", systemImage: "sparkles") {
+                            sendBrowserContextToAgent()
+                        }
+                        Button("Save Snapshot to Workspace", systemImage: "square.and.arrow.down") {
+                            Task { await savePageSnapshot() }
+                        }
+                        if let u = URL(string: browser.currentURLString) {
+                            Button("Open in Safari", systemImage: "safari") { openURL(u) }
+                        }
+                        Divider()
+                        ForEach(browser.bookmarks) { mark in
+                            Button(mark.title) { _ = browser.navigate(input: mark.url) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+            }
+            .background(appearance.panel)
+
+            InteractiveBrowserWebView(controller: browser)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var localStudioContent: some View {
+        VStack(spacing: 0) {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Menu {
@@ -157,23 +380,11 @@ struct WebStudioView: View {
                             .frame(width: 32, height: 32)
                             .background(appearance.panel, in: Circle())
                     }
-                    .accessibilityLabel("Reload preview")
-
-                    Button {
-                        showConsole.toggle()
-                    } label: {
-                        Image(systemName: "terminal")
-                            .foregroundStyle(showConsole ? appearance.accent : .secondary)
-                            .frame(width: 32, height: 32)
-                            .background(appearance.panel, in: Circle())
-                    }
-                    .accessibilityLabel("Toggle DevTools console")
                 }
 
                 if !webServer.isRunning && !webServer.isStarting {
                     Toggle("Expose on LAN", isOn: $exposeOnLAN)
                         .font(.subheadline)
-                        .accessibilityHint("Shares the selected project without authentication on the current Wi-Fi network")
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { serverStatus; Spacer(minLength: 4); serverControls }
@@ -185,7 +396,6 @@ struct WebStudioView: View {
             .background(appearance.background)
             .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
 
-            // Live WebView Preview
             if selectedFileURL != nil || webServer.isRunning {
                 LiveWebViewRepresentable(
                     fileURL: selectedFileURL,
@@ -194,78 +404,102 @@ struct WebStudioView: View {
                     onConsole: { entry in
                         consoleLogs.append(entry)
                         if consoleLogs.count > 120 { consoleLogs.removeFirst() }
+                        if entry.level == "error" {
+                            container.diagnostics.record(.error, .web, "Local Web Studio JS Error", detail: entry.message)
+                        }
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 14) {
-                    Image(systemName: "safari")
-                        .font(.system(size: 42))
-                        .foregroundStyle(appearance.info)
-                    Text("HTML / CSS / JS Live Studio")
-                        .font(.headline)
-                        .foregroundStyle(appearance.text)
-                    Text("Preview web projects live with a built-in JS console or start a local HTTP server to test directly in Safari.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                    Button("Create Starter Web Project") {
-                        createStarter()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(appearance.accent)
+                localEmptyPlaceholder
+            }
+        }
+    }
+
+    private var localEmptyPlaceholder: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "safari")
+                .font(.system(size: 42))
+                .foregroundStyle(appearance.info)
+            Text("HTML / CSS / JS Live Studio")
+                .font(.headline)
+                .foregroundStyle(appearance.text)
+            Text("Preview local web projects live or host a LAN HTTP server on iPhone.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+            Button("Create Starter Web Project") { createStarter() }
+                .buttonStyle(.borderedProminent)
+                .tint(appearance.accent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(appearance.background)
+    }
+
+    private var devToolsDrawer: some View {
+        let activeLogs = studioMode == 0 ? browser.consoleLogs : consoleLogs
+        return VStack(spacing: 0) {
+            Divider().overlay(appearance.border)
+            HStack {
+                Text("DEVTOOLS CONSOLE (\(activeLogs.count))")
+                    .font(.caption2.monospaced().weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear") {
+                    if studioMode == 0 { browser.clearConsole() }
+                    else { consoleLogs.removeAll() }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(appearance.panel)
+
+            if studioMode == 0 {
+                HStack(spacing: 6) {
+                    TextField("Eval JS (e.g. document.title)", text: $jsCommandInput)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption.monospaced())
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    Button("Run") {
+                        let code = jsCommandInput
+                        jsCommandInput = ""
+                        Task {
+                            let res = await browser.evaluateJS(code)
+                            browser.appendConsole(WebConsoleEntry(level: "log", message: "=> \(res)"))
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .background(appearance.background)
             }
 
-            // Collapsible DevTools Console
-            if showConsole {
-                Divider().overlay(appearance.border)
-                VStack(spacing: 0) {
-                    HStack {
-                        Text("DEVTOOLS CONSOLE (\(consoleLogs.count))")
-                            .font(.caption2.monospaced().weight(.bold))
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if activeLogs.isEmpty {
+                        Text("console.log / warn / error output appears here.")
+                            .font(.caption2.monospaced())
                             .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Clear") { consoleLogs.removeAll() }
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(appearance.panel)
-
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 3) {
-                            if consoleLogs.isEmpty {
-                                Text("console.log / warn / error output appears here.")
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                ForEach(consoleLogs) { log in
-                                    Text("[\(log.level.uppercased())] \(log.message)")
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(log.level == "error" ? appearance.danger : log.level == "warn" ? appearance.warning : appearance.accent)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
+                    } else {
+                        ForEach(activeLogs) { log in
+                            Text("[\(log.level.uppercased())] \(log.message)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(log.level == "error" ? appearance.danger : log.level == "warn" ? appearance.warning : appearance.accent)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(10)
                     }
-                    .frame(height: 120)
-                    .background(appearance.background)
                 }
+                .padding(10)
             }
+            .frame(height: 120)
+            .background(appearance.background)
         }
-        .navigationTitle("Web Studio")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { refreshHTMLFiles() }
-        .alert("Web Studio", isPresented: Binding(get: { statusAlert != nil }, set: { if !$0 { statusAlert = nil } })) {
-            Button("OK") { statusAlert = nil }
-        } message: { Text(statusAlert ?? "") }
     }
 
     private var previewServerURL: URL? {
@@ -316,6 +550,26 @@ struct WebStudioView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+        }
+    }
+
+    private func sendBrowserContextToAgent() {
+        let errs = browser.consoleLogs.filter { $0.level == "error" }.suffix(10).map(\.message).joined(separator: "\n")
+        container.addToAgentDraft("""
+        Inspect the current Web Browser page (\(browser.currentURLString) — \(browser.pageTitle)) via `web_fetch` or `browser_control`.
+        Console errors:
+        \(errs.isEmpty ? "None" : errs)
+        """)
+    }
+
+    private func savePageSnapshot() async {
+        do {
+            let page = try await WebSearchService.fetchPage(urlString: browser.currentURLString)
+            let name = "web-captures/\(Date().timeIntervalSince1970.rounded()).md"
+            try container.workspace.writeFile(name, content: "# \(page.title)\nSource: \(page.url)\n\n\(page.text)\n")
+            statusAlert = "Saved readable page to \(name)"
+        } catch {
+            statusAlert = error.localizedDescription
         }
     }
 

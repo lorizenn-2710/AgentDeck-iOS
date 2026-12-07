@@ -7,6 +7,11 @@ final class AppContainer: ObservableObject {
 
     let workspace: WorkspaceStore
     let audit: AuditLogger
+    let diagnostics: DiagnosticsStore
+    let skills: SkillPackService
+    let authSession: AuthSessionService
+    let browser: BrowserController
+    let selfTester: SelfTestRunner
     let brightness: BrightnessController
     let pythonRuntime: PythonRuntimeService
     let jsRuntime: JavaScriptPluginRuntime
@@ -38,6 +43,10 @@ final class AppContainer: ObservableObject {
     private init() {
         let ws = WorkspaceStore()
         let logger = AuditLogger(workspace: ws)
+        let diag = DiagnosticsStore(workspace: ws)
+        let skillService = SkillPackService(workspace: ws)
+        let auth = AuthSessionService()
+        let browserCtrl = BrowserController()
         let bright = BrightnessController()
         let py = PythonRuntimeService(workspace: ws)
         let js = JavaScriptPluginRuntime(workspace: ws)
@@ -48,9 +57,17 @@ final class AppContainer: ObservableObject {
         let aud = AudioRecorderService(workspace: ws, audit: logger, media: media)
         let bio = BiometricLockService()
         let sh = TermuxShellEngine()
+        let tester = SelfTestRunner(
+            workspace: ws, pythonRuntime: py, jsRuntime: js, diagnostics: diag, skills: skillService
+        )
 
         self.workspace = ws
         self.audit = logger
+        self.diagnostics = diag
+        self.skills = skillService
+        self.authSession = auth
+        self.browser = browserCtrl
+        self.selfTester = tester
         self.brightness = bright
         self.pythonRuntime = py
         self.jsRuntime = js
@@ -61,9 +78,30 @@ final class AppContainer: ObservableObject {
         self.biometrics = bio
         self.shell = sh
 
+        logger.onEntry = { [weak diag] entry in
+            guard entry.isError else { return }
+            let subsystem: DiagnosticSubsystem
+            switch entry.category {
+            case .agent: subsystem = .agent
+            case .shell: subsystem = .shell
+            case .camera: subsystem = .camera
+            case .tool, .plugin: subsystem = .python
+            case .system: subsystem = .app
+            }
+            diag?.record(.error, subsystem, entry.summary, detail: entry.detail)
+        }
+        browserCtrl.onConsoleError = { [weak diag] msg in
+            diag?.record(.error, .web, "WebKit JS Error", detail: msg)
+        }
+
         var loadedProviders = ws.loadJSON([ProviderConfig].self, fileName: "providers.json") ?? ProviderConfig.builtInDefaults
-        for def in ProviderConfig.builtInDefaults where !loadedProviders.contains(where: { $0.id == def.id }) {
-            loadedProviders.append(def)
+        for def in ProviderConfig.builtInDefaults {
+            if let idx = loadedProviders.firstIndex(where: { $0.id == def.id }) {
+                if loadedProviders[idx].oauth == nil { loadedProviders[idx].oauth = def.oauth }
+                if loadedProviders[idx].remoteCommandName == nil { loadedProviders[idx].remoteCommandName = def.remoteCommandName }
+            } else {
+                loadedProviders.append(def)
+            }
         }
 
         var loadedAgents = ws.loadJSON([AgentProfile].self, fileName: "agents.json") ?? AgentProfile.builtInDefaults
@@ -71,11 +109,16 @@ final class AppContainer: ObservableObject {
             loadedAgents.insert(def, at: 0)
         }
 
-        let legacyTools = Set(AgentProfile.fullDeveloperTools).subtracting(AgentProfile.studioTools)
-        for index in loadedAgents.indices where loadedAgents[index].isBuiltIn &&
-            ["codex", "agy", "agent-operator"].contains(loadedAgents[index].id) &&
-            Set(loadedAgents[index].enabledTools) == legacyTools {
-            loadedAgents[index].enabledTools += AgentProfile.studioTools
+        for index in loadedAgents.indices where loadedAgents[index].isBuiltIn {
+            if ["codex", "agy", "agent-operator"].contains(loadedAgents[index].id) {
+                let current = Set(loadedAgents[index].enabledTools)
+                let missing = AgentProfile.fullDeveloperTools.filter { !current.contains($0) }
+                if !missing.isEmpty { loadedAgents[index].enabledTools += missing }
+            }
+            if let def = AgentProfile.builtInDefaults.first(where: { $0.id == loadedAgents[index].id }) {
+                if loadedAgents[index].displayStyle == nil { loadedAgents[index].displayStyle = def.displayStyle }
+                if loadedAgents[index].enabledSkillIDs == nil { loadedAgents[index].enabledSkillIDs = def.enabledSkillIDs }
+            }
         }
 
         let loadedPlugins = ws.loadJSON([JSToolPlugin].self, fileName: "plugins.json") ?? JSToolPlugin.samplePlugins
@@ -109,14 +152,29 @@ final class AppContainer: ObservableObject {
             audio: aud,
             audit: logger,
             approval: approval,
+            diagnostics: diag,
+            skills: skillService,
+            browser: browserCtrl,
+            selfTester: tester,
             pluginsProvider: { [weak self] in self?.plugins ?? [] },
+            pluginUpserter: { [weak self] plugin in self?.upsertPlugin(plugin) },
+            pluginDeleter: { [weak self] id in self?.deletePlugin(id: id) },
+            agentUpserter: { [weak self] profile in self?.upsertAgent(profile) },
+            tabSelector: { [weak self] tab in self?.selectedTab = tab },
             shellExecutor: { [weak self] cmd in
                 guard let self = self else { return ("Unavailable", false) }
                 return await self.shell.runAgentCommand(cmd)
             }
         )
         approval.canAuthorize = { [weak bio] in bio?.isLocked == false }
-        self.agentRuntime = AgentRuntime(toolRegistry: self.toolRegistry, audit: logger, workspace: ws)
+        self.agentRuntime = AgentRuntime(
+            toolRegistry: self.toolRegistry,
+            audit: logger,
+            workspace: ws,
+            diagnostics: diag,
+            skills: skillService,
+            authSession: auth
+        )
         self.shell.attach(container: self)
 
         logger.log(.system, "AgentDeck v3 booted", detail: "python=\(py.isCompiledIn) agents=\(loadedAgents.count) plugins=\(loadedPlugins.count)")

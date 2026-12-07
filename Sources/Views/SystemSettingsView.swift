@@ -5,9 +5,13 @@ import UIKit
 struct SystemSettingsView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var biometrics: BiometricLockService
+    @EnvironmentObject private var diagnostics: DiagnosticsStore
+    @EnvironmentObject private var authSession: AuthSessionService
     private let appearance = DeckAppearance()
     @State private var editingProvider: ProviderConfig?
     @State private var apiKeyInput = ""
+    @State private var githubPAT = ""
+    @State private var githubFeedback = ""
     @AppStorage("approvalPolicy") private var approvalPolicy: ApprovalPolicy = .askOnDestructive
 
     var body: some View {
@@ -39,12 +43,16 @@ struct SystemSettingsView: View {
                                         .background(appearance.info.opacity(0.14), in: Capsule())
                                 } else {
                                     let hasKey = !KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
-                                    Text(hasKey ? "KEY SET" : "NO KEY")
+                                    let hasOAuth = authSession.hasOAuthToken(for: provider)
+                                    let isBridge = provider.resolvedAuthMode == .remoteBridge
+                                    let badgeText = isBridge ? "BRIDGE" : (hasOAuth && provider.resolvedAuthMode == .oauthPKCE ? "OAUTH" : (hasKey ? "KEY SET" : "NO KEY"))
+                                    let ready = isBridge || (provider.resolvedAuthMode == .oauthPKCE ? hasOAuth : hasKey)
+                                    Text(badgeText)
                                         .font(.caption2.bold())
-                                        .foregroundStyle(hasKey ? appearance.accent : appearance.warning)
+                                        .foregroundStyle(ready ? appearance.accent : appearance.warning)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
-                                        .background((hasKey ? appearance.accent : appearance.warning).opacity(0.14), in: Capsule())
+                                        .background((ready ? appearance.accent : appearance.warning).opacity(0.14), in: Capsule())
                                 }
                             }
                         }
@@ -63,9 +71,22 @@ struct SystemSettingsView: View {
                 }
 
                 Section("Workflow & Security") {
-                    NavigationLink("Appearance") { DeckAppearanceSettings() }
+                    NavigationLink("Appearance & App Icon") { DeckAppearanceSettings() }
                     NavigationLink("Extra Keys") { ExtraKeySettings() }
-                    NavigationLink("Remote Host") { RemoteBridgeSettings() }
+                    NavigationLink("Remote Host (PC CLI Bridge)") { RemoteBridgeSettings() }
+                    NavigationLink {
+                        DiagnosticsCenterView()
+                    } label: {
+                        HStack {
+                            Text("Diagnostics & Self-Test")
+                            Spacer()
+                            if diagnostics.errorCount > 0 {
+                                Text("\(diagnostics.errorCount) ERR")
+                                    .font(.caption2.monospaced().bold())
+                                    .foregroundStyle(appearance.danger)
+                            }
+                        }
+                    }
                     Toggle("Face ID / Passcode Lock", isOn: Binding(
                         get: { biometrics.isEnabled },
                         set: { enabled in
@@ -80,6 +101,25 @@ struct SystemSettingsView: View {
                         ForEach(ApprovalPolicy.allCases) { policy in Text(policy.rawValue).tag(policy) }
                     }
                 }
+
+                Section("GitHub Self-Update Token (Optional)") {
+                    SecureField("ghp_... (repo + workflow scope for CI patch push)", text: $githubPAT)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    HStack {
+                        Button("Save PAT") {
+                            let ok = KeychainStore.shared.save(githubPAT, for: "provider.github.pat")
+                            githubFeedback = ok ? "Saved GitHub PAT in Keychain." : "Failed to save PAT."
+                        }
+                        if !githubFeedback.isEmpty {
+                            Spacer()
+                            Text(githubFeedback).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                githubPAT = KeychainStore.shared.load("provider.github.pat")
             }
             .scrollContentBackground(.hidden)
             .background(appearance.background)
@@ -109,15 +149,23 @@ struct SystemSettingsView: View {
 
 struct ProviderEditSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var authSession: AuthSessionService
     @State private var provider: ProviderConfig
     @State private var apiKey: String
     @State private var feedback: String?
+    @State private var authMode: ProviderAuthMode
+    @State private var oauthConfig: OAuthConfig
+    @State private var remoteCmd: String
 
     let onSave: (ProviderConfig, String) -> Bool
 
     init(provider: ProviderConfig, initialAPIKey: String, onSave: @escaping (ProviderConfig, String) -> Bool) {
         _provider = State(initialValue: provider)
         _apiKey = State(initialValue: initialAPIKey)
+        _authMode = State(initialValue: provider.resolvedAuthMode)
+        let defaultOAuth: OAuthConfig = provider.id == "gemini" ? .googleGeminiPreset : .openAIPreset
+        _oauthConfig = State(initialValue: provider.oauth ?? defaultOAuth)
+        _remoteCmd = State(initialValue: provider.remoteCommandName ?? (provider.id == "gemini" ? "agy" : "codex"))
         self.onSave = onSave
     }
 
@@ -141,15 +189,82 @@ struct ProviderEditSheet: View {
                 }
 
                 if provider.kind != .appleFoundation {
-                    Section("API Key (Keychain)") {
-                        SecureField(provider.kind == .geminiNative ? "AIza... (Google AI Studio key)" : "sk-... or blank for Ollama LAN", text: $apiKey)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
+                    Section("Authentication Mode") {
+                        Picker("Mode", selection: $authMode) {
+                            ForEach(ProviderAuthMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    if authMode == .apiKey {
+                        Section("API Key (Keychain)") {
+                            SecureField(provider.kind == .geminiNative ? "AIza... (Google AI Studio key)" : "sk-... or blank for Ollama LAN", text: $apiKey)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            Button("Open API Key Portal in Safari", systemImage: "safari") {
+                                Task { await authSession.openAPIKeyPortal(for: provider) }
+                            }
+                        }
+                    } else if authMode == .oauthPKCE {
+                        Section("OAuth 2.0 + PKCE (Native Login)") {
+                            TextField("OAuth Client ID", text: $oauthConfig.clientID)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            TextField("Authorize URL", text: $oauthConfig.authorizeURL)
+                                .font(.caption.monospaced())
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            TextField("Token URL", text: $oauthConfig.tokenURL)
+                                .font(.caption.monospaced())
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            TextField("Scopes", text: $oauthConfig.scopes)
+                                .font(.caption.monospaced())
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+
+                            Button {
+                                var updated = provider
+                                updated.oauth = oauthConfig
+                                Task {
+                                    do {
+                                        _ = try await authSession.signInOAuth(provider: updated)
+                                        feedback = "Signed in cleanly via OAuth 2.0!"
+                                    } catch {
+                                        feedback = error.localizedDescription
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    authSession.isAuthenticating ? "Signing In…" : "Sign In via OAuth Browser",
+                                    systemImage: "person.badge.key.fill"
+                                )
+                            }
+                            .disabled(authSession.isAuthenticating)
+
+                            if authSession.hasOAuthToken(for: provider) {
+                                Button("Clear OAuth Session", role: .destructive) {
+                                    authSession.clearOAuthTokens(for: provider)
+                                    feedback = "Cleared stored OAuth token."
+                                }
+                            }
+                        }
+                    } else {
+                        Section("Remote PC CLI Bridge (Google / ChatGPT Subscription)") {
+                            TextField("Remote CLI binary (e.g. agy or codex)", text: $remoteCmd)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            Text("Forwards prompts over HTTPS to scripts/remote_bridge.py running on your signed-in Mac/Linux PC. Configure HTTPS URL + token under System → Remote Host.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if let feedback { Text(feedback).font(.footnote).foregroundStyle(.red).padding() }
+                if let feedback { Text(feedback).font(.footnote).foregroundStyle(.secondary).padding() }
             }
             .navigationTitle("Edit \(provider.name)")
             .toolbar {
@@ -158,7 +273,11 @@ struct ProviderEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if onSave(provider, apiKey) { dismiss() }
+                        var copy = provider
+                        copy.authMode = authMode
+                        copy.oauth = oauthConfig
+                        copy.remoteCommandName = remoteCmd
+                        if onSave(copy, apiKey) { dismiss() }
                         else { feedback = "Keychain could not save this key." }
                     }
                 }
@@ -169,9 +288,43 @@ struct ProviderEditSheet: View {
 
 struct DeckAppearanceSettings: View {
     private let appearance = DeckAppearance()
+    @State private var currentIcon = AppIconManager.currentOption()
+    @State private var iconError: String?
 
     var body: some View {
         Form {
+            Section("App Icon (Alternate Icons)") {
+                ForEach(AppIconOption.allCases) { option in
+                    Button {
+                        Task {
+                            do {
+                                try await AppIconManager.setIcon(option)
+                                currentIcon = option
+                                iconError = nil
+                            } catch {
+                                iconError = error.localizedDescription
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: option.systemImageName)
+                                .foregroundStyle(appearance.accent)
+                            Text(option.displayName)
+                                .foregroundStyle(appearance.text)
+                            Spacer()
+                            if currentIcon == option {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(appearance.accent)
+                            }
+                        }
+                    }
+                    .listRowBackground(appearance.panel)
+                }
+                if let iconError {
+                    Text(iconError).font(.caption2).foregroundStyle(appearance.danger)
+                }
+            }
+
             Section("Theme Presets") {
                 ForEach(DeckTheme.allCases) { item in
                     Button {

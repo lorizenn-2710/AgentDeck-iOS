@@ -5,6 +5,9 @@ import UIKit
 
 struct AgentConsoleView: View {
     @EnvironmentObject private var container: AppContainer
+    @EnvironmentObject private var skills: SkillPackService
+    @EnvironmentObject private var diagnostics: DiagnosticsStore
+    @AppStorage("approvalPolicy") private var approvalPolicy: ApprovalPolicy = .askOnDestructive
     @FocusState private var composerFocused: Bool
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFiles = false
@@ -14,7 +17,10 @@ struct AgentConsoleView: View {
     @State private var stream = ""
     @State private var problem: String?
     @State private var hasCheckpoint = false
+    @State private var continuousLoop = false
     private let appearance = DeckAppearance()
+
+    private var agentAccent: Color { Color(hex: activeAgent.resolvedStyle.accentHex) }
 
     private var prompt: String {
         get { container.agentDraft }
@@ -74,46 +80,69 @@ struct AgentConsoleView: View {
     }
 
     private var statusRibbon: some View {
-        HStack(spacing: 8) {
-            Menu {
-                ForEach(container.agents) { agent in
-                    Button {
-                        switchAgent(agent)
-                    } label: {
-                        Label(agent.name, systemImage: agent.icon)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(container.agents) { agent in
+                        Button {
+                            switchAgent(agent)
+                        } label: {
+                            Label(agent.name, systemImage: agent.icon)
+                        }
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: activeAgent.icon)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(agentAccent)
+                        Text(activeAgent.name)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(appearance.text)
+                        Text("· \(activeModelLabel)")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(appearance.panel, in: Capsule())
+                    .overlay(Capsule().strokeBorder(agentAccent.opacity(0.45), lineWidth: 0.75))
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: activeAgent.icon)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(activeAgent.id == "agy" ? appearance.info : appearance.accent)
-                    Text(activeAgent.name)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(appearance.text)
-                    Text("· \(activeModelLabel)")
+                .disabled(running)
+
+                Menu {
+                    ForEach(ApprovalPolicy.allCases) { policy in
+                        Button(policy.rawValue) { approvalPolicy = policy }
+                    }
+                } label: {
+                    Text(approvalPolicy == .fullAutonomous ? "FULL AUTO" : approvalPolicy == .auto ? "AUTO" : "GUARDED")
+                        .font(.caption2.monospaced().bold())
+                        .foregroundStyle(approvalPolicy == .fullAutonomous ? appearance.danger : agentAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(appearance.panel, in: Capsule())
+                }
+
+                Toggle("Loop", isOn: $continuousLoop)
+                    .toggleStyle(.button)
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .tint(agentAccent)
+
+                NavigationLink { DiagnosticsCenterView() } label: {
+                    Text(diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) ERR" : "\(activeAgent.resolvedSkillIDs.count) skills")
                         .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(diagnostics.errorCount > 0 ? appearance.danger : .secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(appearance.panel, in: Capsule())
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(appearance.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(appearance.border, lineWidth: 0.75))
             }
-            .disabled(running)
-
-            Spacer()
-
-            Text("\(activeAgent.enabledTools.count)+\(container.plugins.filter(\.isEnabled).count) tools")
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
+            .padding(.horizontal, appearance.spacing)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, appearance.spacing)
-        .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Divider().overlay(appearance.border) }
     }
 
@@ -231,10 +260,10 @@ struct AgentConsoleView: View {
                     .foregroundStyle(.secondary)
 
                 ForEach([
+                    "Run run_self_test, check read_diagnostics, and create a Fix Report with export_fix_report.",
                     "Write a Python 3 script stats.py to inspect workspace files, run it with run_python, and summarize output.",
-                    "Install pyyaml via pip_install and verify import yaml works in Python 3.",
-                    "Initialize local git, commit workspace files, and show git log.",
-                    "Check Blackout Cam status and list saved recordings."
+                    "Search online docs with web_search, open the top URL in browser_control, and summarize findings.",
+                    "Install pyyaml via pip_install and verify import yaml works in Python 3."
                 ], id: \.self) { sample in
                     Button {
                         prompt = sample
@@ -425,18 +454,41 @@ struct AgentConsoleView: View {
         runSession = session.id
         stream = ""
         status = "Connecting..."
+        let autoLoop = continuousLoop && !resume
         container.agentTask = Task {
             defer {
                 container.agentTask = nil
                 stream = ""
                 refreshCheckpoint()
             }
-            let result = await container.agentRuntime.runTurn(
+            let firstResult = await container.agentRuntime.runTurn(
                 agent: agent, provider: provider, history: session.messages, userPrompt: message.content,
                 attachments: message.attachments ?? [], checkpointID: session.id.uuidString, userID: message.id,
                 resume: resume, onStream: { stream = $0 }, onStatus: { status = $0 }
             )
-            container.finishTurn(result, user: message.id, session: session.id)
+            container.finishTurn(firstResult, user: message.id, session: session.id)
+
+            var cycle = 1
+            var lastComplete = firstResult.complete
+            var lastOutput = firstResult.assistantMessage.content
+            while autoLoop && lastComplete && cycle < 3 && !Task.isCancelled {
+                let needsContinuation = lastOutput.localizedCaseInsensitiveContains("NEXT_CYCLE") ||
+                    firstResult.toolRecords.contains(where: { !$0.succeeded })
+                guard needsContinuation else { break }
+                cycle += 1
+                let followPrompt = "Autonomous Loop Cycle \(cycle)/3: inspect any errors via read_diagnostics or run_self_test and fix or verify remaining items."
+                let followUser = ChatMessage(role: .user, content: followPrompt)
+                container.appendMessage(followUser, to: session.id)
+                let latestHistory = container.sessions.first(where: { $0.id == session.id })?.messages ?? session.messages
+                let nextResult = await container.agentRuntime.runTurn(
+                    agent: agent, provider: provider, history: latestHistory, userPrompt: followPrompt,
+                    checkpointID: session.id.uuidString, userID: followUser.id,
+                    resume: false, onStream: { stream = $0 }, onStatus: { status = "Loop \(cycle): \($0)" }
+                )
+                container.finishTurn(nextResult, user: followUser.id, session: session.id)
+                lastComplete = nextResult.complete
+                lastOutput = nextResult.assistantMessage.content
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ struct WorkbenchView: View {
     @EnvironmentObject private var webServer: WebDevServerService
     @EnvironmentObject private var audio: AudioRecorderService
     @EnvironmentObject private var camera: BlackoutCameraService
+    @EnvironmentObject private var diagnostics: DiagnosticsStore
     private let appearance = DeckAppearance()
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -131,6 +132,16 @@ struct WorkbenchView: View {
                                 icon: "folder.fill",
                                 tint: appearance.warning,
                                 badge: nil
+                            )
+                        }
+
+                        NavigationLink { DiagnosticsCenterView() } label: {
+                            bentoTile(
+                                title: "Self-Test & Crash",
+                                subtitle: "10 Runtime Probes · Telemetry · Fix Report",
+                                icon: "checkmark.shield.fill",
+                                tint: diagnostics.errorCount > 0 ? appearance.danger : appearance.accent,
+                                badge: diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) ERR" : "OK"
                             )
                         }
                     }
