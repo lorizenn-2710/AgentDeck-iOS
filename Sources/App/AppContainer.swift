@@ -83,7 +83,7 @@ final class AppContainer: ObservableObject {
             let subsystem: DiagnosticSubsystem
             switch entry.category {
             case .agent: subsystem = .agent
-            case .shell: subsystem = .shell
+            case .workspace: subsystem = .shell
             case .camera: subsystem = .camera
             case .tool, .plugin: subsystem = .python
             case .system: subsystem = .app
