@@ -107,6 +107,28 @@ final class SelfTestRunner: ObservableObject {
             results.append(skipped(id: "shell_pipeline", name: "Shell: pipe, chuyển hướng, &&", reason: "Shell chưa được nối vào bộ tự kiểm tra."))
         }
 
+        results.append(await measureAsync(id: "tar_roundtrip", name: "tar.gz nén và giải nén thật") {
+            let source = ".agentdeck/tar-src-\(UUID().uuidString.prefix(8)).txt"
+            let archive = ".agentdeck/tar-\(UUID().uuidString.prefix(8)).tgz"
+            let payload = "agentdeck-tar-ok"
+            try workspace.writeFile(source, content: payload)
+            defer {
+                try? workspace.deleteFile(source)
+                try? workspace.deleteFile(archive)
+            }
+            let packed = await pythonRuntime.runShellTool("tar", args: ["czf", archive, source], workingDir: workspace.filesRootURL)
+            guard let packed, packed.exitCode == 0 else {
+                return (false, "Nén thất bại: \(packed?.combinedOutput ?? "thiếu agentdeck_shell.py")")
+            }
+            try workspace.deleteFile(source)
+            let unpacked = await pythonRuntime.runShellTool("tar", args: ["xzf", archive], workingDir: workspace.filesRootURL)
+            guard let unpacked, unpacked.exitCode == 0 else {
+                return (false, "Giải nén thất bại: \(unpacked?.combinedOutput ?? "thiếu agentdeck_shell.py")")
+            }
+            let restored = (try? workspace.readFile(source)) ?? ""
+            return (restored == payload, restored == payload ? "Nén/giải nén khớp nội dung." : "Nội dung sau giải nén không khớp.")
+        })
+
         results.append(await measureAsync(id: "network_tls", name: "HTTPS + CA bundle") {
             guard let url = BoundedHTTP.url("https://example.com/", schemes: ["https"]) else {
                 return (false, "URL kiểm tra không hợp lệ.")

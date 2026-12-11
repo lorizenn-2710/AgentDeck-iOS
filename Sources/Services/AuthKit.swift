@@ -469,6 +469,8 @@ final class AuthKit: NSObject, ObservableObject, ASWebAuthenticationPresentation
                 let key = try await exchangeAPIKey(idToken: idToken, preset: OAuthPresets.openAI)
                 guard KeychainStore.shared.save(key, for: provider.apiKeyKeychainID) else { throw OAuthError.keychainWrite }
                 apiKey = key
+            } else {
+                throw OAuthError.tokenExchange("Tệp ChatGPT không có OPENAI_API_KEY hoặc id_token nên chưa tạo được khóa.")
             }
         }
         let stored = StoredOAuthTokens(
