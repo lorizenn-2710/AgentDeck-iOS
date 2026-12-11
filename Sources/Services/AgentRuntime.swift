@@ -350,7 +350,8 @@ final class AgentRuntime {
             } catch {
                 // A revoked/rotated OAuth token may still look unexpired. Refresh
                 // once and retry the same request with the new bearer.
-                if case AgentStreamError.http(401, _) = error, attempt == 0,
+                if let streamError = error as? AgentStreamError,
+                   case .http(401, _) = streamError, attempt == 0,
                    let fresh = await authSession?.forceRefresh(for: provider), !fresh.isEmpty {
                     if provider.id == "openai" {
                         _ = KeychainStore.shared.save(fresh, for: provider.apiKeyKeychainID)
