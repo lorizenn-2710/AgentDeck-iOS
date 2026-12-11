@@ -13,10 +13,12 @@ import Foundation
 //
 // Google:
 //   google-gemini/gemini-cli@3b93d2adadb078e516eb71c51b97d5150ff05c15
-//   packages/core/src/code_assist/oauth2.ts (installed-app client id/secret,
+//   packages/core/src/code_assist/oauth2.ts (installed-app client id,
 //                                        cloud-platform scopes, loopback
 //                                        http://127.0.0.1:<port>/oauth2callback,
-//                                        access_type=offline)
+//                                        access_type=offline). Google requires a
+//                                        client_secret; it is injected at build
+//                                        time, never committed here.
 //
 // Both client IDs are public identifiers that ship inside the open-source CLIs.
 // A provider can rotate or block them at any time; the API-key path stays the
