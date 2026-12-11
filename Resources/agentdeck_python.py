@@ -59,8 +59,11 @@ def execute(raw):
         sys.argv = request['argv']
         os.environ.update(request['env'])
         os.chdir(request['cwd'])
-        # Keep bundled modules ahead of writable locations.
-        sys.path.append(os.path.dirname(payload) if mode == 'file' else request['cwd'])
+        # Keep bundled modules ahead of writable locations; the script's own
+        # Workspace directory must still be importable (sibling modules).
+        for entry in (request['cwd'], os.path.dirname(payload) if mode == 'file' else request['cwd']):
+            if entry and entry not in sys.path:
+                sys.path.append(entry)
         if mode == 'file':
             runpy.run_path(payload, run_name='__main__')
         elif mode == 'module':
