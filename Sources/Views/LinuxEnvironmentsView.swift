@@ -30,6 +30,9 @@ struct LinuxEnvironmentsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Môi trường Linux")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if manager.images.isEmpty { await manager.refreshManifest() }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
