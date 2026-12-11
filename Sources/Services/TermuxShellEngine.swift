@@ -431,10 +431,10 @@ final class TermuxShellEngine: ObservableObject {
             let command = words[0]
             let args = Array(words.dropFirst())
             if agentOrigin && (["remote", "agent", "codex", "agy", "gemini", "cam", "termux-camera",
-                "env", "export", "unset", "alias", "history", "cd", "clear", "curl", "pkg", "apt", "apt-get",
+                "env", "export", "unset", "alias", "history", "cd", "clear",
                 "edit", "nano", "vi", "browse", "search", "web", "web-pkg", "rec", "inspect"].contains(command)
                 || !Self.commands.contains(command)) {
-                return ("Use the dedicated agent tool or the interactive Terminal for \(command).", false)
+                return ("Lệnh '\(command)' cần thao tác trực tiếp trong Terminal hoặc dùng tool chuyên dụng của Agent.", false)
             }
             output = await dispatch(command: command, args: args, stdin: input, container: container)
             try Task.checkCancellation()
@@ -474,6 +474,7 @@ final class TermuxShellEngine: ObservableObject {
                 apt search <tên>          Tìm trong kho gói + PyPI trực tuyến
                 apt install <tên_gói>     Cài CLI Python (vd: cowsay, httpie, yt-dlp, rich-cli)
                 apt list | remove <gói>   Xem / gỡ gói và các lệnh CLI đã cài
+                pkg doctor                Chẩn đoán từng tầng: Python, CA, pip, PyPI
                 pip install <gói>         Cài thư viện thuần Python từ PyPI
                 python3 [-c code|file.py] Chạy Python 3.13 ngay trên iPhone
                 node / js <code|file.js>  Chạy JavaScript (JavaScriptCore ES6)
@@ -482,12 +483,14 @@ final class TermuxShellEngine: ObservableObject {
                 browse <url|từ_khóa>      Mở trình duyệt Web ngay trong app
                 search <từ_khóa>          Tìm kiếm web (DuckDuckGo) hiện thẳng kết quả
                 ls, cd, pwd, cat, mkdir, touch, grep, find, sed, diff, zip, unzip
-                git [init|status|add|commit -m|log|diff]
+                tar czf/xzf/tzf <tệp>     Nén & giải nén tar(.gz) thật qua CPython
+                gzip / gunzip <tệp>       Nén & giải nén gzip thật
+                git [init|status|add|commit -m|log|diff]   Snapshot cục bộ (không clone từ mạng)
               Hệ thống & Cầu nối PC:
                 web [new|serve|stop]      Mở máy chủ HTTP/HTML ngay trên iPhone
                 web-pkg install <npm>     Tải thư viện JS/CSS (alpinejs, tailwindcss...)
                 rec / cam / inspect       Thu âm · Camera nền đen · Soi Hex/Plist/SQLite
-                remote <lệnh> [tham_số]   Chạy công cụ Linux thật (gcc/ffmpeg/apt) qua PC Bridge
+                remote <lệnh> [tham_số]   Chạy lệnh Linux thật qua PC Bridge đã cấu hình HTTPS
             """, true)
 
         case "clear":

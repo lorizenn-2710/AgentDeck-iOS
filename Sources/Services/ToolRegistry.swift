@@ -72,7 +72,7 @@ final class ToolRegistry {
         var defs: [ToolDefinition] = [
             ToolDefinition(
                 name: "sh",
-                description: "Execute a Termux-style sandbox shell command (supports pipes |, >, >>, &&, python3, pip, git, grep, sed, diff, zip, pkg, cam, node/js).",
+                description: "Run a POSIX-style sandbox shell over the Workspace (pipes |, >, >>, <, &&, ||, heredoc). Builtins include ls, cat, grep, sed, find, tar, gzip, zip, curl, python3, pip, pkg and local git snapshots. Native Linux binaries (apt, gcc, ffmpeg) need SSH/PC Bridge.",
                 parametersSchema: [
                     "type": "object",
                     "properties": [
@@ -572,7 +572,10 @@ final class ToolRegistry {
                 detail = "Recognition runs on-device. The resulting text is sent back to the selected agent provider.\n" + detail
             }
             guard await approval.authorize(title: name, detail: detail, always: alwaysAsk),
-                  !Task.isCancelled else { return rejected("Action declined or cancelled.") }
+                  !Task.isCancelled else {
+                diagnostics?.record(.warning, .agent, "Tool bị từ chối: \(name)", detail: String(argumentsJSON.prefix(400)))
+                return rejected("Action declined or cancelled.")
+            }
         }
         let start = Date()
         var output = ""
@@ -856,6 +859,12 @@ final class ToolRegistry {
         let elapsed = Int(Date().timeIntervalSince(start) * 1000)
         let clipped = AgentTurnPolicy.diagnostic(output, succeeded: succeeded, exitCode: exitCode)
         audit.log(.tool, "Tool \(name) (\(elapsed)ms)", isError: !succeeded)
+        diagnostics?.record(
+            succeeded ? .info : .warning,
+            .agent,
+            "Tool \(name) \(succeeded ? "xong" : "lỗi") (\(elapsed) ms)",
+            detail: String(clipped.prefix(1_200))
+        )
 
         return ToolCallRecord(
             id: UUID().uuidString,

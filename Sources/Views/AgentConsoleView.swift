@@ -89,7 +89,7 @@ struct AgentConsoleView: View {
                     if let session { container.clearSession(session.id); refreshCheckpoint() }
                 }
             }
-            .alert("Tệp đính kèm", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            .alert("Thông báo", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("Đóng") { problem = nil }
             } message: { Text(problem ?? "") }
             .sheet(isPresented: $showProviderSetup) {
@@ -270,7 +270,7 @@ struct AgentConsoleView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }
-            Text("Hãy nhập API Key, đăng nhập OAuth 2.0, bật PC Bridge hoặc chạy mô hình Apple trên máy để \(activeAgent.name) hoạt động.")
+            Text("Hãy nhập API Key, đăng nhập tài khoản, bật PC Bridge hoặc chạy mô hình Apple trên máy để \(activeAgent.name) hoạt động.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
@@ -533,6 +533,10 @@ struct AgentConsoleView: View {
         guard !running, let session, !container.biometrics.isLocked else { return }
         guard resume || (!hasCheckpoint && (!prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty))
         else { return }
+        guard !needsProviderAuth else {
+            problem = "Chưa cấu hình \(activeProvider.name). Mở Hệ thống → \(activeProvider.name) để nhập API key hoặc đăng nhập tài khoản."
+            return
+        }
         composerFocused = false
         let agent = container.agent(withID: session.agentID) ?? container.activeAgent
         let provider = container.provider(for: agent)
