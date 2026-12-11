@@ -120,7 +120,7 @@ final class SelfTestRunner: ObservableObject {
             let state = UUID().uuidString
             let server = LoopbackOAuthServer(path: "/oauth2callback", expectedState: state)
             do {
-                let port = try await server.start(preferredPort: nil)
+                let port = try await server.start(preferredPort: nil, fallbackPort: nil)
                 guard let url = URL(string: "http://127.0.0.1:\(port)/oauth2callback?code=probe-code&state=\(state)") else {
                     await server.stop()
                     return (false, "Không dựng được URL callback.")
@@ -136,6 +136,22 @@ final class SelfTestRunner: ObservableObject {
                 return (false, error.localizedDescription)
             }
         })
+
+        results.append(skipped(
+            id: "ios_system",
+            name: "ios_system builtins",
+            reason: "Bản này chưa nhúng ios_system; shell dùng kernel Swift + CPython."
+        ))
+        results.append(skipped(
+            id: "wasm_runtime",
+            name: "WebAssembly/WASI",
+            reason: "Chưa nhúng runtime WASM; gói native cần SSH/PC Bridge."
+        ))
+        results.append(skipped(
+            id: "ssh_native",
+            name: "SSH native (libssh2/Citadel)",
+            reason: "Chưa nhúng SSH; dùng Remote Bridge HTTPS đã cấu hình."
+        ))
 
         results.append(measure(id: "diagnostics_zip", name: "Xuất nhật ký chẩn đoán (.zip)") {
             let url = try diagnostics.exportDiagnosticsZip()
