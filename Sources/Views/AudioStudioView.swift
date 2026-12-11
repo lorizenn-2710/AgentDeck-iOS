@@ -57,7 +57,7 @@ struct AudioStudioView: View {
                 .foregroundStyle(audio.isRecording ? appearance.danger : appearance.text)
             ProgressView(value: Double(audio.meterLevel))
                 .tint(audio.isRecording ? appearance.danger : appearance.accent)
-                .accessibilityLabel("Microphone level")
+                .accessibilityLabel("Mức âm thanh micro")
             Button {
                 Task {
                     if audio.isRecording { audio.stopRecording() }
@@ -74,7 +74,7 @@ struct AudioStudioView: View {
             .foregroundStyle(.black)
             Picker("Ngôn ngữ nhận dạng", selection: $locale) {
                 Text("Tiếng Việt").tag("vi-VN")
-                Text("English").tag("en-US")
+                Text("Tiếng Anh").tag("en-US")
             }
         }
     }
@@ -114,7 +114,7 @@ struct AudioStudioView: View {
             }
             .buttonStyle(.borderless)
             .disabled(audio.isRecording)
-            .accessibilityLabel(audio.playingClipID == clip.id ? "Stop playback" : "Play audio")
+            .accessibilityLabel(audio.playingClipID == clip.id ? "Dừng phát" : "Phát bản ghi")
             Button {
                 transcription = Task {
                     _ = try? await audio.transcribe(clip, localeIdentifier: locale)
@@ -126,13 +126,13 @@ struct AudioStudioView: View {
             }
             .buttonStyle(.borderless)
             .disabled(transcription != nil || audio.isTranscribing)
-            .accessibilityLabel("Transcribe audio")
+            .accessibilityLabel("Bóc băng âm thanh")
             ShareLink(item: clip.url) {
                 Image(systemName: "square.and.arrow.up")
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Share clip")
+            .accessibilityLabel("Chia sẻ bản ghi")
         }
     }
 

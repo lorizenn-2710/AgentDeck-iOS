@@ -81,7 +81,7 @@ static NSString *RewriteWorkspace(NSString *command, NSString *workspace) {
 }
 
 + (IosSystemResult *)runCommand:(NSString *)command
-                          stdin:(NSData *)stdin
+                          inputData:(NSData *)inputData
                   workspacePath:(NSString *)workspacePath
                workingDirectory:(NSString *)workingDirectory
                     environment:(NSDictionary<NSString *, NSString *> *)environment {
@@ -113,8 +113,8 @@ static NSString *RewriteWorkspace(NSString *command, NSString *workspace) {
             result.status = 1;
             return;
         }
-        if (stdin.length > 0) {
-            fwrite(stdin.bytes, 1, stdin.length, input);
+        if (inputData.length > 0) {
+            fwrite(inputData.bytes, 1, inputData.length, input);
         }
         rewind(input);
 
@@ -158,7 +158,7 @@ static NSString *RewriteWorkspace(NSString *command, NSString *workspace) {
 + (BOOL)isAvailable { return NO; }
 + (NSArray<NSString *> *)commandNames { return @[]; }
 + (IosSystemResult *)runCommand:(NSString *)command
-                          stdin:(NSData *)stdin
+                          inputData:(NSData *)inputData
                   workspacePath:(NSString *)workspacePath
                workingDirectory:(NSString *)workingDirectory
                     environment:(NSDictionary<NSString *, NSString *> *)environment {

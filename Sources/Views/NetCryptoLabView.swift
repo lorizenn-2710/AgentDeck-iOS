@@ -184,7 +184,7 @@ struct NetCryptoLabView: View {
             Picker("Lab", selection: $mode) {
                 Text("REST API").tag(0)
                 Text("WebSocket").tag(1)
-                Text("LAN Scan").tag(2)
+                Text("Quét LAN").tag(2)
                 Text("CyberChef").tag(3)
             }
             .pickerStyle(.menu)
@@ -199,7 +199,7 @@ struct NetCryptoLabView: View {
             }
         }
         .background(appearance.background)
-        .navigationTitle("Net & Crypto Lab")
+        .navigationTitle("Phòng thí nghiệm Mạng & Mã hóa")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
             stopNetworkTasks()
@@ -235,13 +235,13 @@ struct NetCryptoLabView: View {
                 }
 
                 HStack(spacing: 8) {
-                    TextField("Header Key (optional)", text: $headerKey)
+                    TextField("Tên header (tùy chọn)", text: $headerKey)
                         .font(.caption.monospaced())
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .padding(8)
                         .background(appearance.panel, in: RoundedRectangle(cornerRadius: 8))
-                    TextField("Header Value", text: $headerVal)
+                    TextField("Giá trị header", text: $headerVal)
                         .font(.caption.monospaced())
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -273,7 +273,7 @@ struct NetCryptoLabView: View {
                     }
                     .disabled(requestTask != nil)
 
-                    Button("Copy cURL") {
+                    Button("Sao chép cURL") {
                         var cmd = "curl -X \(httpMethod) \(ShellSyntax.quote(urlInput))"
                         if !headerKey.isEmpty { cmd += " -H \(ShellSyntax.quote(headerKey + ": " + headerVal))" }
                         if !requestBody.isEmpty && httpMethod != "GET" { cmd += " -d \(ShellSyntax.quote(requestBody))" }
@@ -331,7 +331,7 @@ struct NetCryptoLabView: View {
             .padding(.horizontal, 14)
 
             HStack(spacing: 8) {
-                TextField("Payload message...", text: $wsMessage)
+                TextField("Nội dung gửi…", text: $wsMessage)
                     .font(.caption.monospaced())
                     .padding(10)
                     .background(appearance.panel, in: RoundedRectangle(cornerRadius: 10))
@@ -400,7 +400,7 @@ struct NetCryptoLabView: View {
     private var cyberChefView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("INPUT TEXT / JWT / HEX / BASE64")
+                Text("NHẬP VĂN BẢN / JWT / HEX / BASE64")
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.secondary)
 
@@ -438,13 +438,13 @@ struct NetCryptoLabView: View {
                 }
 
                 HStack(spacing: 8) {
-                    TextField("Regex pattern", text: $regexPattern)
+                    TextField("Mẫu regex", text: $regexPattern)
                         .font(.caption.monospaced())
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .padding(8)
                         .background(appearance.panel, in: RoundedRectangle(cornerRadius: 8))
-                    Button("Match Regex") {
+                    Button("Khớp regex") {
                         let pattern = regexPattern
                         let input = chefInput
                         regexTask = Task {

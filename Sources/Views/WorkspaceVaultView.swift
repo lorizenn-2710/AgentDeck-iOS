@@ -88,7 +88,7 @@ struct WorkspaceVaultView: View {
             if webServer.isRunning {
                 HStack(spacing: 8) {
                     Circle().fill(appearance.accent).frame(width: 8, height: 8)
-                    Text("HTTP Server: \(webServer.lanURLString ?? webServer.localURLString)")
+                    Text("Máy chủ HTTP: \(webServer.lanURLString ?? webServer.localURLString)")
                         .font(.caption2.monospaced())
                         .foregroundStyle(appearance.accent)
                         .lineLimit(1)
@@ -294,7 +294,7 @@ struct WorkspaceVaultView: View {
                                 Text(item.relativePath)
                                     .font(.system(size: 13, design: .monospaced))
                                     .foregroundStyle(.primary)
-                                Text("\(item.sizeBytes) byte")
+                                Text("\(item.sizeBytes) B")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -307,7 +307,7 @@ struct WorkspaceVaultView: View {
                             Button("Soi Hex & Mach-O", systemImage: "memorychip") { hexTarget = InspectorFileTarget(url: url) }
                             Button("Sửa Plist", systemImage: "list.bullet.rectangle") { plistTarget = InspectorFileTarget(url: url) }
                             Button("Duyệt SQLite", systemImage: "cylinder.split.1x2") { sqliteTarget = InspectorFileTarget(url: url) }
-                            Button("Xem nhanh (QuickLook)", systemImage: "eye") { quickLookTarget = InspectorFileTarget(url: url) }
+                            Button("Xem nhanh", systemImage: "eye") { quickLookTarget = InspectorFileTarget(url: url) }
                             ShareLink(item: url) { Label("Chia sẻ / Xuất tệp", systemImage: "square.and.arrow.up") }
                         }
                         Divider()

@@ -251,10 +251,10 @@ struct WebStudioView: View {
                 devToolsDrawer
             }
         }
-        .navigationTitle(studioMode == 0 ? "Trình duyệt Web" : "Web Studio")
+        .navigationTitle(studioMode == 0 ? "Trình duyệt Web" : "Studio Web")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refreshHTMLFiles() }
-        .alert("Web Studio", isPresented: Binding(get: { statusAlert != nil }, set: { if !$0 { statusAlert = nil } })) {
+        .alert("Studio Web", isPresented: Binding(get: { statusAlert != nil }, set: { if !$0 { statusAlert = nil } })) {
             Button("Đóng") { statusAlert = nil }
         } message: { Text(statusAlert ?? "") }
     }
@@ -263,7 +263,7 @@ struct WebStudioView: View {
         HStack(spacing: 8) {
             Picker("Chế độ", selection: $studioMode) {
                 Text("Trình duyệt").tag(0)
-                Text("Web Studio").tag(1)
+                Text("Studio Web").tag(1)
             }
             .pickerStyle(.segmented)
 
@@ -275,7 +275,7 @@ struct WebStudioView: View {
                     .frame(width: 32, height: 32)
                     .background(appearance.panel, in: Circle())
             }
-            .accessibilityLabel("Toggle DevTools console")
+            .accessibilityLabel("Bật/tắt bảng điều khiển DevTools")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -356,13 +356,13 @@ struct WebStudioView: View {
                             }
                         }
                         Divider()
-                        Button("Create Starter Web App (web-demo)", systemImage: "plus.rectangle.on.folder") {
+                        Button("Tạo dự án web mẫu (web-demo)", systemImage: "plus.rectangle.on.folder") {
                             createStarter()
                         }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "globe").foregroundStyle(appearance.info)
-                            Text(selectedHTML.isEmpty ? "Select HTML file" : selectedHTML)
+                            Text(selectedHTML.isEmpty ? "Chọn tệp HTML" : selectedHTML)
                                 .font(.caption.monospaced().weight(.semibold))
                                 .foregroundStyle(appearance.text)
                                 .lineLimit(1)
@@ -388,7 +388,7 @@ struct WebStudioView: View {
                 }
 
                 if !webServer.isRunning && !webServer.isStarting {
-                    Toggle("Expose on LAN", isOn: $exposeOnLAN)
+                    Toggle("Chia sẻ trong mạng LAN", isOn: $exposeOnLAN)
                         .font(.subheadline)
                 }
                 ViewThatFits(in: .horizontal) {
@@ -410,7 +410,7 @@ struct WebStudioView: View {
                         consoleLogs.append(entry)
                         if consoleLogs.count > 120 { consoleLogs.removeFirst() }
                         if entry.level == "error" {
-                            container.diagnostics.record(.error, .web, "Local Web Studio JS Error", detail: entry.message)
+                            container.diagnostics.record(.error, .web, "Lỗi JS Studio Web cục bộ", detail: entry.message)
                         }
                     }
                 )
@@ -426,15 +426,15 @@ struct WebStudioView: View {
             Image(systemName: "safari")
                 .font(.system(size: 42))
                 .foregroundStyle(appearance.info)
-            Text("HTML / CSS / JS Live Studio")
+            Text("Studio HTML / CSS / JS trực tiếp")
                 .font(.headline)
                 .foregroundStyle(appearance.text)
-            Text("Preview local web projects live or host a LAN HTTP server on iPhone.")
+            Text("Xem trước dự án web cục bộ hoặc chạy máy chủ HTTP trong mạng LAN ngay trên iPhone.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            Button("Create Starter Web Project") { createStarter() }
+            Button("Tạo dự án web mẫu") { createStarter() }
                 .buttonStyle(.borderedProminent)
                 .tint(appearance.accent)
         }
@@ -447,11 +447,11 @@ struct WebStudioView: View {
         return VStack(spacing: 0) {
             Divider().overlay(appearance.border)
             HStack {
-                Text("DEVTOOLS CONSOLE (\(activeLogs.count))")
+                Text("BẢNG ĐIỀU KHIỂN DEVTOOLS (\(activeLogs.count))")
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Clear") {
+                Button("Xóa") {
                     if studioMode == 0 { browser.clearConsole() }
                     else { consoleLogs.removeAll() }
                 }
@@ -464,12 +464,12 @@ struct WebStudioView: View {
 
             if studioMode == 0 {
                 HStack(spacing: 6) {
-                    TextField("Eval JS (e.g. document.title)", text: $jsCommandInput)
+                    TextField("Chạy JS (ví dụ: document.title)", text: $jsCommandInput)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption.monospaced())
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    Button("Run") {
+                    Button("Chạy") {
                         let code = jsCommandInput
                         jsCommandInput = ""
                         Task {
@@ -487,7 +487,7 @@ struct WebStudioView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     if activeLogs.isEmpty {
-                        Text("console.log / warn / error output appears here.")
+                        Text("Kết quả console.log / warn / error hiện ở đây.")
                             .font(.caption2.monospaced())
                             .foregroundStyle(.secondary)
                     } else {
@@ -524,16 +524,16 @@ struct WebStudioView: View {
     @ViewBuilder
     private var serverControls: some View {
         if webServer.isRunning || webServer.isStarting {
-            Menu("Server") {
-                Button("Open in Safari", systemImage: "safari") {
+            Menu("Máy chủ") {
+                Button("Mở trong Safari", systemImage: "safari") {
                     if let url = previewServerURL ?? URL(string: webServer.localURLString) { openURL(url) }
                 }
                 .disabled(!webServer.isRunning)
-                Button("Copy URL", systemImage: "doc.on.doc") {
+                Button("Sao chép URL", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = webServer.lanURLString ?? webServer.localURLString
                 }
                 .disabled(!webServer.isRunning)
-                Button("Stop", systemImage: "stop", role: .destructive) { webServer.stop() }
+                Button("Dừng", systemImage: "stop", role: .destructive) { webServer.stop() }
             }
             .buttonStyle(.bordered)
         } else {

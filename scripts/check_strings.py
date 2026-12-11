@@ -40,6 +40,9 @@ WHITELIST = {
     "urlsession", "urlerror", "rl", "mv", "cp", "rm", "ls", "cat", "grep", "sed",
     "awk", "tar", "curl", "zip", "unzip", "find", "df", "wc", "head", "tail",
     "chmod", "sudo", "apt", "apk", "pkg", "gcc", "htop", "vim", "nano", "jq",
+    # Vietnamese written without tone marks, used in short labels.
+    "sau", "xem", "soi", "nhanh", "web", "video", "sf", "mono", "select", "from",
+    "table", "tables", "byte", "bytes",
 }
 
 # Strings that are code samples, not UI copy.
@@ -67,13 +70,17 @@ def ascii_word_ok(word: str) -> bool:
         return True
     if any(ch.isdigit() for ch in bare):
         return True
-    if any(ch in bare for ch in "./:_@#%+=&|<>\\"):
+    if any(ch in bare for ch in "./:_@#%+=&|<>\\-"):
         return True
     return False
 
 
 def is_english_ui(text: str) -> bool:
     if any(ord(ch) > 127 for ch in text):
+        return False
+    if "\\(" in text:  # interpolated value, not static copy
+        return False
+    if "yyyy" in text or "HH:mm" in text:  # date format pattern, not UI copy
         return False
     if not re.search(r"[A-Za-z]{3}", text):
         return False

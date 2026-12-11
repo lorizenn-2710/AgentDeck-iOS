@@ -74,7 +74,7 @@ struct CommandPaletteView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(appearance.accent)
-                    TextField("Jump to studio, agent, command, or file...", text: $query)
+                    TextField("Chuyển tới công cụ, trợ lý, lệnh hoặc tệp…", text: $query)
                         .font(.body)
                         .focused($searchFocused)
                         .autocorrectionDisabled()
@@ -92,7 +92,7 @@ struct CommandPaletteView: View {
 
                 List {
                     if !filteredActions.isEmpty {
-                        Section("Commands & Studios") {
+                        Section("Lệnh & Công cụ") {
                             ForEach(filteredActions) { item in
                                 Button {
                                     item.run()

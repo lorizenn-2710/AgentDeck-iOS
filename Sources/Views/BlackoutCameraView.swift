@@ -78,19 +78,19 @@ struct BlackoutCameraView: View {
 
             // Quick Toggles Strip
             HStack(spacing: 8) {
-                Toggle("Blackout", isOn: $camera.settings.autoBlackoutOnRecord)
+                Toggle("Nền đen", isOn: $camera.settings.autoBlackoutOnRecord)
                     .toggleStyle(.button)
                     .tint(appearance.accent)
                     .onChange(of: camera.settings.autoBlackoutOnRecord) { _, _ in camera.saveSettings() }
 
-                Toggle("Proximity", isOn: $camera.settings.useProximitySensor)
+                Toggle("Tiệm cận", isOn: $camera.settings.useProximitySensor)
                     .toggleStyle(.button)
                     .tint(appearance.info)
                     .onChange(of: camera.settings.useProximitySensor) { _, _ in camera.saveSettings() }
 
                 Spacer(minLength: 4)
 
-                Picker("Lens", selection: $camera.settings.lens) {
+                Picker("Ống kính", selection: $camera.settings.lens) {
                     ForEach(CameraLensChoice.allCases) { lens in
                         Text(lens.label).tag(lens)
                     }
@@ -110,7 +110,7 @@ struct BlackoutCameraView: View {
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: "moon.fill").font(.title3)
-                        Text("Blackout").font(.caption2.weight(.medium))
+                        Text("Nền đen").font(.caption2.weight(.medium))
                     }
                     .foregroundStyle(appearance.text)
                     .frame(width: 72, height: 56)
@@ -175,31 +175,31 @@ struct BlackoutCameraView: View {
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 Form {
-                    Section("Capture Format") {
-                        Picker("Lens", selection: $camera.settings.lens) {
+                    Section("Định dạng ghi") {
+                        Picker("Ống kính", selection: $camera.settings.lens) {
                             ForEach(CameraLensChoice.allCases) { l in Text(l.label).tag(l) }
                         }
-                        Picker("Resolution", selection: $camera.settings.quality) {
+                        Picker("Độ phân giải", selection: $camera.settings.quality) {
                             ForEach(VideoQualityChoice.allCases) { q in Text(q.label).tag(q) }
                         }
-                        Picker("FPS", selection: $camera.settings.frameRate) {
+                        Picker("Tốc độ khung hình", selection: $camera.settings.frameRate) {
                             Text("30 FPS").tag(30)
                             Text("60 FPS").tag(60)
                         }
-                        Toggle("Record Microphone", isOn: $camera.settings.recordAudio)
+                        Toggle("Ghi âm micro", isOn: $camera.settings.recordAudio)
                     }
-                    Section("Screen-Off & Vault Behavior") {
-                        Toggle("Auto OLED Blackout on Record", isOn: $camera.settings.autoBlackoutOnRecord)
-                        Toggle("Hardware Proximity Sensor Screen-Off", isOn: $camera.settings.useProximitySensor)
-                        Toggle("Disable Preview Layer During Blackout", isOn: $camera.settings.disablePreviewDuringBlackout)
-                        Toggle("Auto-Export to Photos", isOn: $camera.settings.autoSaveToPhotos)
-                        Toggle("Haptic Confirmation", isOn: $camera.settings.hapticFeedback)
+                    Section("Tắt màn hình & hành vi Vault") {
+                        Toggle("Tự tắt màn hình OLED khi ghi", isOn: $camera.settings.autoBlackoutOnRecord)
+                        Toggle("Dùng cảm biến tiệm cận để tắt màn hình", isOn: $camera.settings.useProximitySensor)
+                        Toggle("Ẩn lớp xem trước khi nền đen", isOn: $camera.settings.disablePreviewDuringBlackout)
+                        Toggle("Tự động lưu vào Ảnh", isOn: $camera.settings.autoSaveToPhotos)
+                        Toggle("Phản hồi rung", isOn: $camera.settings.hapticFeedback)
                     }
                 }
-                .navigationTitle("Camera Config")
+                .navigationTitle("Cấu hình camera")
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
+                        Button("Xong") {
                             camera.saveSettings()
                             showSettings = false
                         }
@@ -240,17 +240,17 @@ struct BlackoutCurtainOverlay: View {
                 VStack(spacing: 14) {
                     Spacer()
                     VStack(spacing: 5) {
-                        Text(camera.isRecording ? "REC ACTIVE" : "OLED BLACKOUT")
+                        Text(camera.isRecording ? "ĐANG GHI" : "NỀN ĐEN OLED")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(Color(white: 0.28))
-                        Text("Triple-tap or hold 1.5s to wake")
+                        Text("Nhấn 3 lần hoặc giữ 1,5 giây để đánh thức")
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(Color(white: 0.22))
                     }
                     Button {
                         camera.exitBlackout()
                     } label: {
-                        Label("Wake UI", systemImage: "sun.max")
+                        Label("Hiện giao diện", systemImage: "sun.max")
                             .font(.caption.monospaced().weight(.semibold))
                             .foregroundStyle(Color(white: 0.45))
                             .padding(.horizontal, 16)

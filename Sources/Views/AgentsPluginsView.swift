@@ -47,16 +47,16 @@ struct AgentsPluginsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Create Custom SKILL.md", systemImage: "doc.badge.gearshape") {
+                    Button("Tạo gói SKILL.md", systemImage: "doc.badge.gearshape") {
                         showNewSkillSheet = true
                     }
-                    Button("Create Custom AI Agent", systemImage: "cpu") {
+                    Button("Tạo Trợ lý AI", systemImage: "cpu") {
                         showNewAgentSheet = true
                     }
-                    Button("Create JS Tool Plugin", systemImage: "chevron.left.forwardslash.chevron.right") {
+                    Button("Tạo plugin JS", systemImage: "chevron.left.forwardslash.chevron.right") {
                         showNewPluginSheet = true
                     }
-                    Button("Import JSON Manifest", systemImage: "square.and.arrow.down") {
+                    Button("Nhập manifest JSON", systemImage: "square.and.arrow.down") {
                         showImportSheet = true
                     }
                 } label: {
@@ -85,7 +85,7 @@ struct AgentsPluginsView: View {
         .sheet(isPresented: $showImportSheet) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Paste an AgentProfile or JSToolPlugin JSON manifest:")
+                    Text("Dán manifest JSON AgentProfile hoặc JSToolPlugin:")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     TextEditor(text: $importJSON)
@@ -98,7 +98,7 @@ struct AgentsPluginsView: View {
                     }
                 }
                 .padding()
-                .navigationTitle("Import Manifest")
+                .navigationTitle("Nhập manifest")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { showImportSheet = false }
@@ -113,7 +113,7 @@ struct AgentsPluginsView: View {
 
     private var catalogList: some View {
         List {
-            Section("Built-in Package Catalog (`pkg install`)") {
+            Section("Danh mục gói có sẵn (`pkg install`)") {
                 ForEach(TermuxShellEngine.builtInCatalog) { pkg in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: iconForCategory(pkg.category))
@@ -146,7 +146,7 @@ struct AgentsPluginsView: View {
                 }
             }
             if !pipStatusMessage.isEmpty {
-                Section("Package Output") {
+                Section("Kết quả cài gói") {
                     Text(pipStatusMessage)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(appearance.accent)
@@ -157,9 +157,9 @@ struct AgentsPluginsView: View {
 
     private var pipManagerView: some View {
         List {
-            Section("Install Pure-Python Package from PyPI") {
+            Section("Cài gói Python thuần từ PyPI") {
                 HStack {
-                    TextField("e.g. requests, pyyaml, rich, beautifulsoup4", text: $pipPackageInput)
+                    TextField("ví dụ: requests, pyyaml, rich, beautifulsoup4", text: $pipPackageInput)
                         .font(.system(size: 13, design: .monospaced))
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -189,7 +189,7 @@ struct AgentsPluginsView: View {
                 }
             }
 
-            Section("Installed in site-packages (\(installedPipList.count))") {
+            Section("Đã cài trong site-packages (\(installedPipList.count))") {
                 if installedPipList.isEmpty {
                     Text("No third-party PyPI packages installed yet. CPython 3.13 stdlib (json, sqlite3, urllib, asyncio, zipfile, re, etc.) is built in.")
                         .font(.caption)
@@ -269,7 +269,7 @@ struct AgentsPluginsView: View {
         let active = container.activeAgent
         let activeSkills = Set(active.resolvedSkillIDs)
         return List {
-            Section("SKILL.md Packs (Active on \(active.name))") {
+            Section("Gói SKILL.md (đang bật cho \(active.name))") {
                 ForEach(skills.skills) { skill in
                     let isEnabled = activeSkills.contains(skill.id)
                     VStack(alignment: .leading, spacing: 6) {
@@ -431,24 +431,24 @@ struct NewAgentSheet: View {
         NavigationStack {
             Form {
                 Section("Identity") {
-                    TextField("Agent Name (e.g. Research Bot)", text: $name)
+                    TextField("Tên Trợ lý (ví dụ: Research Bot)", text: $name)
                     TextField("Role", text: $role)
                 }
-                Section("Model Backend") {
+                Section("Nền tảng model") {
                     Picker("Provider", selection: $providerID) {
                         ForEach(container.providers) { p in
                             Text(p.name).tag(p.id)
                         }
                     }
-                    TextField("Model Override (optional)", text: $modelOverride)
+                    TextField("Ghi đè model (tùy chọn)", text: $modelOverride)
                     Stepper("Max Tool Steps: \(maxSteps)", value: $maxSteps, in: 1...24)
                 }
-                Section("System Prompt") {
+                Section("Lời nhắc hệ thống") {
                     TextEditor(text: $systemPrompt)
                         .frame(minHeight: 120)
                 }
             }
-            .navigationTitle("Install AI Agent")
+            .navigationTitle("Cài Trợ lý AI")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -497,19 +497,19 @@ struct NewJSPluginSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Plugin Metadata") {
-                    TextField("Command / Tool Name (snake_case)", text: $name)
+                Section("Thông tin plugin") {
+                    TextField("Tên lệnh / tool (snake_case)", text: $name)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    TextField("Description (shown to AI Agents)", text: $description)
+                    TextField("Mô tả (hiển thị cho Trợ lý AI)", text: $description)
                 }
-                Section("JavaScriptCore Entry: function run(args, ctx)") {
+                Section("Điểm vào JavaScriptCore: function run(args, ctx)") {
                     TextEditor(text: $script)
                         .font(.system(size: 12, design: .monospaced))
                         .frame(minHeight: 180)
                 }
             }
-            .navigationTitle("New JS Plugin")
+            .navigationTitle("Plugin JS mới")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -550,20 +550,20 @@ struct NewSkillSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Skill Metadata") {
-                    TextField("Skill Slug ID", text: $slug)
+                Section("Thông tin gói kỹ năng") {
+                    TextField("ID slug của gói", text: $slug)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    TextField("Display Name", text: $name)
+                    TextField("Tên hiển thị", text: $name)
                     TextField("Summary", text: $summary)
                 }
-                Section("SKILL.md Instructions") {
+                Section("Hướng dẫn trong SKILL.md") {
                     TextEditor(text: $markdownBody)
                         .font(.system(size: 12, design: .monospaced))
                         .frame(minHeight: 180)
                 }
             }
-            .navigationTitle("New SKILL.md Pack")
+            .navigationTitle("Gói SKILL.md mới")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

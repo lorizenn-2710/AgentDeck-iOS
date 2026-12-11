@@ -48,7 +48,7 @@ struct DeckMarkdown: View {
 
 private struct TranscriptImageProvider: ImageProvider {
     func makeImage(url: URL?) -> some View {
-        Label("Linked image", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
+        Label("Ảnh liên kết", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
     }
 }
 

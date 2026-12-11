@@ -77,7 +77,7 @@ struct HexInspectorView: View {
                             .foregroundStyle(appearance.text)
                         Spacer()
                         if let page {
-                            Text("\(page.totalSize) bytes")
+                            Text("\(page.totalSize) B")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -87,7 +87,7 @@ struct HexInspectorView: View {
                             .font(.caption2.monospaced())
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Copy SHA") { UIPasteboard.general.string = sha256 }
+                        Button("Sao chép SHA") { UIPasteboard.general.string = sha256 }
                             .disabled(sha256.count != 64)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(appearance.accent)
@@ -124,7 +124,7 @@ struct HexInspectorView: View {
                 Divider().overlay(appearance.border)
 
                 if let errorText {
-                    ContentUnavailableView("Cannot inspect file", systemImage: "exclamationmark.triangle", description: Text(errorText))
+                    ContentUnavailableView("Không soi được tệp", systemImage: "exclamationmark.triangle", description: Text(errorText))
                 } else if let page {
                     ScrollView([.horizontal, .vertical]) {
                         LazyVStack(alignment: .leading, spacing: 2) {
@@ -142,7 +142,7 @@ struct HexInspectorView: View {
                     Divider().overlay(appearance.border)
 
                     HStack {
-                        Button("Prev 2KB") {
+                        Button("Trước 2 KB") {
                             offset = offset >= pageSize ? offset - pageSize : 0
                         }
                         .disabled(offset == 0)
@@ -151,7 +151,7 @@ struct HexInspectorView: View {
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Next 2KB") {
+                        Button("Sau 2 KB") {
                             if page.totalSize > offset && page.totalSize - offset > pageSize {
                                 offset += pageSize
                                 }
@@ -165,7 +165,7 @@ struct HexInspectorView: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .navigationTitle("Hex & Binary Inspector")
+            .navigationTitle("Soi Hex & nhị phân")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -337,7 +337,7 @@ struct SQLiteBrowserView: View {
                             .padding()
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     } else if result.rows.isEmpty {
-                        ContentUnavailableView("0 rows returned", systemImage: "tablecells")
+                        ContentUnavailableView("Không có hàng nào", systemImage: "tablecells")
                     } else {
                         ScrollView([.horizontal, .vertical]) {
                             VStack(alignment: .leading, spacing: 6) {
@@ -368,7 +368,7 @@ struct SQLiteBrowserView: View {
                         }
                     }
                 } else {
-                    ContentUnavailableView("Select a table above", systemImage: "cylinder.split.1x2", description: Text("\(tables.count) table(s) found"))
+                    ContentUnavailableView("Chọn bảng ở trên", systemImage: "cylinder.split.1x2", description: Text("Tìm thấy \(tables.count) bảng"))
                 }
             }
             .background(appearance.background)

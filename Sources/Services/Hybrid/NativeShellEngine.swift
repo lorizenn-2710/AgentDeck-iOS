@@ -39,7 +39,7 @@ final class NativeShellEngine: LinuxEngine, @unchecked Sendable {
         let directory = cwd.isEmpty ? workspaceURL : workspaceURL.appendingPathComponent(cwd, isDirectory: true)
         let result = IosSystemBridge.runCommand(
             command,
-            stdin: stdin,
+            inputData: stdin,
             workspacePath: workspaceURL.path,
             workingDirectory: directory.path,
             environment: merged

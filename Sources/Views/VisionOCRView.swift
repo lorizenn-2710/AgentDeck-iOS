@@ -55,7 +55,7 @@ struct VisionOCRView: View {
                 if isScanning {
                     HStack(spacing: 8) {
                         ProgressView().tint(appearance.accent)
-                        Text("Running offline Apple Vision OCR (VN/EN)...")
+                        Text("Đang nhận dạng chữ ngoại tuyến bằng Apple Vision (Việt/Anh)…")
                             .font(.caption.monospaced())
                             .foregroundStyle(appearance.accent)
                     }
@@ -119,12 +119,12 @@ struct VisionOCRView: View {
 
     @ViewBuilder
     private var resultActions: some View {
-        Button("Send to Agent") { sendToAgent(includeImage: false) }
+        Button("Gửi cho Trợ lý") { sendToAgent(includeImage: false) }
             .buttonStyle(.borderedProminent)
-        Menu("More", systemImage: "ellipsis.circle") {
-            Button("Send Text and Image", systemImage: "photo") { sendToAgent(includeImage: true) }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = extractedText }
-            Button("Save to Workspace", systemImage: "square.and.arrow.down") {
+        Menu("Thêm", systemImage: "ellipsis.circle") {
+            Button("Gửi cả chữ và ảnh", systemImage: "photo") { sendToAgent(includeImage: true) }
+            Button("Sao chép", systemImage: "doc.on.doc") { UIPasteboard.general.string = extractedText }
+            Button("Lưu vào Workspace", systemImage: "square.and.arrow.down") {
                 let path = "ocr/scan_\(UUID().uuidString.prefix(8)).txt"
                 do { try container.workspace.createFile(path, content: extractedText) }
                 catch { errorMessage = error.localizedDescription }
@@ -137,12 +137,12 @@ struct VisionOCRView: View {
             var image: ImageAttachment?
             if includeImage, let sourceImage {
                 guard container.agentDraftImages.count < 4 else {
-                    errorMessage = "The draft already has four images."
+                    errorMessage = "Bản nháp đã có 4 ảnh."
                     return
                 }
                 image = try container.workspace.saveImage(sourceImage)
             }
-            container.addToAgentDraft("OCR text:\n\n" + extractedText, image: image)
+            container.addToAgentDraft("Văn bản OCR:\n\n" + extractedText, image: image)
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -156,7 +156,7 @@ struct VisionOCRView: View {
             do {
                 let text = try await VisionOCRService.recognizeText(in: image)
                 try Task.checkCancellation()
-                if text.isEmpty { errorMessage = "No text detected." }
+                if text.isEmpty { errorMessage = "Không nhận ra chữ nào." }
                 else { extractedText = text }
             } catch {
                 if !Task.isCancelled { errorMessage = error.localizedDescription }

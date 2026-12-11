@@ -21,6 +21,7 @@ if command -v shellcheck >/dev/null; then shellcheck scripts/*.sh; fi
 ruby -rpsych -e 'ARGV.each { |name| abort(name) unless Psych.safe_load(File.read(name), aliases: true).is_a?(Hash); puts "YAML: #{name}" }' \
   project.yml .github/workflows/build-ipa.yml
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify_static.py
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_strings.py --strict
 if [[ "$(uname -s)" == Darwin ]]; then
   sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
   xcrun --sdk iphoneos clang -arch arm64 -isysroot "$sdk" -miphoneos-version-min=18.0 \

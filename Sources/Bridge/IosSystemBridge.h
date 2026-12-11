@@ -16,7 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)isAvailable;
 + (NSArray<NSString *> *)commandNames;
 + (IosSystemResult *)runCommand:(NSString *)command
-                          stdin:(nullable NSData *)stdin
+                         inputData:(nullable NSData *)inputData
                     workspacePath:(NSString *)workspacePath
                  workingDirectory:(nullable NSString *)workingDirectory
                     environment:(NSDictionary<NSString *, NSString *> *)environment;
