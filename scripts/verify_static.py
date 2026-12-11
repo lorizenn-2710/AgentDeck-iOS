@@ -33,7 +33,7 @@ assert not list(root.glob('Sources/**/*.entitlements'))
 settings = (root / 'project.yml').read_text()
 assert 'CODE_SIGN_ENTITLEMENTS' not in settings
 assert 'libsqlite3.tbd' in settings
-assert 'MARKETING_VERSION: "0.2.0"' in settings
+assert 'MARKETING_VERSION: "0.3.0"' in settings
 
 swift_sources = list((root / 'Sources').rglob('*.swift'))
 assert swift_sources, 'No Swift sources found'

@@ -1,6 +1,7 @@
 build/
 *.xcodeproj/
-Vendor/
+Vendor/*
+!Vendor/README.md
 Resources/python-stdlib/
 .DS_Store
 __pycache__/

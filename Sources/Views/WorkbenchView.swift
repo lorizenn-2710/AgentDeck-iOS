@@ -12,6 +12,7 @@ struct WorkbenchView: View {
         NavigationStack {
             List {
                 systemStatusSection
+                linuxEnvironmentSection
                 packageHubSection
                 toolsSection
             }
@@ -47,6 +48,29 @@ struct WorkbenchView: View {
                 Text(audio.isRecording ? "Đang ghi âm" : "\(audio.clips.count) bản ghi")
                     .foregroundStyle(audio.isRecording ? .red : .secondary)
                     .font(.subheadline.monospacedDigit())
+            }
+        }
+    }
+
+    private var linuxEnvironmentSection: some View {
+        Section("Môi trường Linux (giả lập)") {
+            NavigationLink {
+                LinuxEnvironmentsView(manager: container.linux)
+            } label: {
+                toolRow(
+                    title: "Alpine i386 & Debian",
+                    subtitle: "apt/apt-get → apk · chạy gói Linux trong máy · native khi có bản iOS",
+                    icon: "cpu",
+                    tint: .teal,
+                    badge: container.linux.defaultEnvironment?.name
+                )
+            }
+            if let env = container.linux.defaultEnvironment {
+                LabeledContent("Mặc định") {
+                    Text(env.name)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }

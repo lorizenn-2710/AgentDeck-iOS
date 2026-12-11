@@ -28,8 +28,8 @@ enum CapabilityCatalog {
         CapabilityItem(
             id: "builtins",
             name: "Lệnh Terminal",
-            detail: "ls, cat, head/tail, grep, sed, cut, sort, uniq, diff, find, cp/mv/rm, zip/unzip, tar/gzip, curl. Lệnh ngoài danh sách báo rõ; chmod/sudo không tồn tại trong sandbox iOS.",
-            state: .verified
+            detail: "Builtin native + ios_system (ls, cat, grep, sed, tar, curl…) + lệnh Linux đã cài (awk, jq, gcc, git…) tự chọn engine. `which -a` in mọi nơi; `native`/`emu` để ép.",
+            state: .devicePending
         ),
         CapabilityItem(
             id: "tar",
@@ -51,9 +51,15 @@ enum CapabilityCatalog {
         ),
         CapabilityItem(
             id: "native",
-            name: "apt / gói C, gcc, ffmpeg, docker",
-            detail: "iOS không fork/exec binary ELF và không dlopen Mach-O chưa ký. Cần SSH/PC Bridge cho các gói này.",
-            state: .needsBridge
+            name: "apt / apk trong Alpine i386 (iSH)",
+            detail: "Môi trường Linux giả lập i386: apt→apk, cài gói, gcc, python3, git. Image không nằm trong IPA; tải ở Công cụ → Môi trường Linux. Đã kiểm tra engine trên CI Linux; chưa xác nhận trên iPhone.",
+            state: .devicePending
+        ),
+        CapabilityItem(
+            id: "native_ios",
+            name: "ios_system native",
+            detail: "Framework lệnh đã ký trong IPA: ls, cat, grep, sed, awk, tar, curl (kèm libssh2/openssl). Build CI macOS; chưa chạy trên iPhone.",
+            state: .devicePending
         ),
         CapabilityItem(
             id: "ssh",

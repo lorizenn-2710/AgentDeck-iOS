@@ -24,6 +24,7 @@ final class SelfTestRunner: ObservableObject {
     private let diagnostics: DiagnosticsStore
     private let skills: SkillPackService
     private let shell: TermuxShellEngine?
+    private let linux: LinuxEnvironmentManager?
 
     init(
         workspace: WorkspaceStore,
@@ -31,7 +32,8 @@ final class SelfTestRunner: ObservableObject {
         jsRuntime: JavaScriptPluginRuntime,
         diagnostics: DiagnosticsStore,
         skills: SkillPackService,
-        shell: TermuxShellEngine? = nil
+        shell: TermuxShellEngine? = nil,
+        linux: LinuxEnvironmentManager? = nil
     ) {
         self.workspace = workspace
         self.pythonRuntime = pythonRuntime
@@ -39,6 +41,7 @@ final class SelfTestRunner: ObservableObject {
         self.diagnostics = diagnostics
         self.skills = skills
         self.shell = shell
+        self.linux = linux
     }
 
     func runAll() async -> [SelfTestCaseResult] {
@@ -105,6 +108,34 @@ final class SelfTestRunner: ObservableObject {
             })
         } else {
             results.append(skipped(id: "shell_pipeline", name: "Shell: pipe, chuyển hướng, &&", reason: "Shell chưa được nối vào bộ tự kiểm tra."))
+        }
+
+        if let linux, let environment = linux.defaultEnvironment {
+            results.append(await measureAsync(id: "linux_boot", name: "Môi trường Linux: iSH boot + uname") {
+                guard let engine = linux.engine(for: environment) else {
+                    return (false, "Không tìm thấy image của môi trường \(environment.name).")
+                }
+                do {
+                    let result = try await engine.run("uname -a; apk --version", stdin: nil, cwd: "", environment: [:])
+                    let ok = result.succeeded && result.combinedText.contains("i686") && result.combinedText.contains("apk-tools")
+                    return (ok, String(result.combinedText.prefix(220)))
+                } catch {
+                    return (false, error.localizedDescription)
+                }
+            })
+            results.append(await measureAsync(id: "linux_workspace", name: "Môi trường Linux: chia sẻ /workspace") {
+                do {
+                    let marker = "linux-workspace-\(UUID().uuidString.prefix(8))"
+                    let result = try await linux.run("echo \(marker) > /workspace/.agentdeck-selftest.txt && cat /workspace/.agentdeck-selftest.txt", stdin: nil, cwd: "", environment: [:])
+                    try? workspace.deleteFile(".agentdeck-selftest.txt")
+                    let ok = result.succeeded && result.combinedText.contains(marker)
+                    return (ok, String(result.combinedText.prefix(180)))
+                } catch {
+                    return (false, error.localizedDescription)
+                }
+            })
+        } else {
+            results.append(skipped(id: "linux_boot", name: "Môi trường Linux: iSH boot + uname", reason: "Chưa tạo môi trường Linux."))
         }
 
         results.append(await measureAsync(id: "tar_roundtrip", name: "tar.gz nén và giải nén thật") {

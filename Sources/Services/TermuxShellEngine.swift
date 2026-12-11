@@ -59,6 +59,10 @@ final class TermuxShellEngine: ObservableObject {
         "gemini": "agy"
     ]
 
+    private var router: CommandRouter?
+    private var pipefailEnabled = false
+    private var nativeEngine: NativeShellEngine?
+
     private var codexHistory: [ChatMessage] = []
     private var agyHistory: [ChatMessage] = []
 
@@ -233,16 +237,48 @@ final class TermuxShellEngine: ObservableObject {
         self.container = container
         codexHistory = container.workspace.loadJSON([ChatMessage].self, fileName: "cli-codex.json") ?? []
         agyHistory = container.workspace.loadJSON([ChatMessage].self, fileName: "cli-agy.json") ?? []
+        let store = RouteStore(documentsURL: container.workspace.rootURL.appendingPathComponent("home", isDirectory: true))
+        let router = CommandRouter(store: store)
+        router.setPreferRemote(UserDefaults.standard.bool(forKey: "agentdeck.preferRemote"))
+        self.router = router
+        self.nativeEngine = NativeShellEngine(workspaceURL: container.workspace.filesRootURL, environment: env)
     }
 
     func clearOutput() { lines.removeAll() }
+
+    func routeOverrides() -> [String: String] {
+        router?.allOverrides() ?? [:]
+    }
+
+    func setPreferRemote(_ value: Bool) {
+        router?.setPreferRemote(value)
+    }
+
+    func setRouteOverride(_ kind: EngineKind?, command: String) {
+        guard let router, !command.isEmpty else { return }
+        if let kind {
+            router.force(kind, for: command)
+        } else {
+            router.clearOverride(for: command)
+        }
+    }
+
+    func availableRouteCommands() -> [String] {
+        var names = Self.commands
+        names += Array(aliases.keys)
+        if let container {
+            names += container.pythonRuntime.consoleScripts().keys
+        }
+        names += IosSystemBridge.commandNames()
+        return Array(Set(names)).sorted()
+    }
 
     private static let commands = ["help", "clear", "codex", "agy", "gemini", "agent", "python3", "python", "pip", "pip3",
         "apt", "apt-get", "pkg", "edit", "nano", "vi", "browse", "search",
         "git", "node", "js", "web", "web-pkg", "rec", "inspect", "cam", "curl", "remote", "pwd", "cd", "ls", "tree", "mkdir", "touch", "cat",
         "head", "tail", "wc", "grep", "sort", "uniq", "sed", "tr", "cut", "diff", "zip", "unzip", "tar", "gzip", "gunzip", "find", "echo",
         "cp", "mv", "rm", "env", "export", "unset", "alias", "which", "history", "whoami", "uname", "date",
-        "df", "sysinfo", "sha256", "base64", "json"]
+        "df", "sysinfo", "sha256", "base64", "json", "native", "emu", "set"]
 
     func completions(for input: String) -> [String] {
         guard let container else { return [] }
@@ -395,6 +431,7 @@ final class TermuxShellEngine: ObservableObject {
     private func executePipeline(_ pipeline: [[ShellSyntax.Token]], input: String?, container: AppContainer, agentOrigin: Bool) async throws -> (String, Bool) {
         var input = input
         var output = ("", true)
+        var stageFailed = false
         for stage in pipeline {
             try Task.checkCancellation()
             var words: [String] = []
@@ -430,10 +467,9 @@ final class TermuxShellEngine: ObservableObject {
             }
             let command = words[0]
             let args = Array(words.dropFirst())
-            if agentOrigin && (["remote", "agent", "codex", "agy", "gemini", "cam", "termux-camera",
+            if agentOrigin && ["remote", "agent", "codex", "agy", "gemini", "cam", "termux-camera",
                 "env", "export", "unset", "alias", "history", "cd", "clear",
-                "edit", "nano", "vi", "browse", "search", "web", "web-pkg", "rec", "inspect"].contains(command)
-                || !Self.commands.contains(command)) {
+                "edit", "nano", "vi", "browse", "search", "web", "web-pkg", "rec", "inspect"].contains(command) {
                 return ("Lệnh '\(command)' cần thao tác trực tiếp trong Terminal hoặc dùng tool chuyên dụng của Agent.", false)
             }
             output = await dispatch(command: command, args: args, stdin: input, container: container)
@@ -450,7 +486,13 @@ final class TermuxShellEngine: ObservableObject {
                 output = ("", true)
             }
             input = output.1 ? output.0 : nil
-            if !output.1 { break }
+            if !output.1 {
+                stageFailed = true
+                break
+            }
+        }
+        if pipefailEnabled && stageFailed {
+            return (output.0, false)
         }
         return output
     }
@@ -471,9 +513,12 @@ final class TermuxShellEngine: ObservableObject {
                 agy [câu hỏi]             AGY (Gemini, alias: gemini)
                 agy login <API_KEY>       Lưu Gemini API key vào Keychain
               Cài đặt gói & Môi trường thực thi:
-                apt search <tên>          Tìm trong kho gói + PyPI trực tuyến
-                apt install <tên_gói>     Cài CLI Python (vd: cowsay, httpie, yt-dlp, rich-cli)
-                apt list | remove <gói>   Xem / gỡ gói và các lệnh CLI đã cài
+                apt update|upgrade        Cập nhật/nâng cấp kho Alpine trong môi trường Linux
+                apt install <tên_gói>     Cài gói Linux (jq, gcc, git, htop…) rồi gõ thẳng tên lệnh
+                apt search|list|show      Tìm/xem gói trong môi trường Linux
+                pkg install <tên_gói>     Cài CLI/thư viện Python thuần (cowsay, rich…)
+                native <lệnh> | emu <lệnh> Ép chạy native hoặc trong môi trường Linux
+                which -a <lệnh>           In mọi nơi có lệnh: [native] [giả lập] [remote]
                 pkg doctor                Chẩn đoán từng tầng: Python, CA, pip, PyPI
                 pip install <gói>         Cài thư viện thuần Python từ PyPI
                 python3 [-c code|file.py] Chạy Python 3.13 ngay trên iPhone
@@ -843,6 +888,17 @@ final class TermuxShellEngine: ObservableObject {
         case "env":
             return (env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n"), true)
 
+        case "set":
+            if args.joined(separator: " ").replacingOccurrences(of: "-o ", with: "") == "pipefail" {
+                pipefailEnabled = true
+                return ("", true)
+            }
+            if args.joined(separator: " ").replacingOccurrences(of: "+o ", with: "") == "pipefail" {
+                pipefailEnabled = false
+                return ("", true)
+            }
+            return ("Cách dùng: set -o pipefail | set +o pipefail", false)
+
         case "export":
             guard let pair = args.first, let eq = pair.firstIndex(of: "=") else { return ("usage: export KEY=VALUE", false) }
             self.env[String(pair[..<eq])] = String(pair[pair.index(after: eq)...])
@@ -867,14 +923,7 @@ final class TermuxShellEngine: ObservableObject {
             return ("usage: alias name='command'", false)
 
         case "which":
-            guard let target = args.first else { return ("usage: which <command>", false) }
-            let builtins = ["codex","agy","gemini","python3","python","pip","pip3","node","js","git","pkg","web","web-pkg","rec","inspect","agent","cam","remote","curl","ls","cd","cat","grep","sed","diff","zip","unzip","sh"]
-            if builtins.contains(target) { return ("/data/agentdeck/usr/bin/\(target)", true) }
-            if container.plugins.contains(where: { $0.name == target && $0.isEnabled }) {
-                return ("~/.agentdeck/plugins/\(target).js", true)
-            }
-            if let al = aliases[target] { return ("\(target): aliased to \(al)", true) }
-            return ("\(target) not found", false)
+            return await runWhich(args: args, container: container)
 
         case "history":
             return (history.enumerated().map { "\($0.offset + 1)  \($0.element)" }.joined(separator: "\n"), true)
@@ -956,8 +1005,23 @@ final class TermuxShellEngine: ObservableObject {
         case "curl":
             return await runCurl(args: args)
 
-        case "pkg", "apt", "apt-get":
+        case "pkg":
             return await runPkg(args: args, container: container)
+
+        case "apt", "apt-get":
+            return await runApt(args: args, container: container)
+
+        case "native", "emu":
+            guard let sub = args.first else {
+                return ("Cách dùng: \(command) <lệnh> [tham số] — ép chạy trên tầng \(command == "native" ? "native" : "giả lập").", false)
+            }
+            let forced: EngineKind = command == "native" ? .native : .emulated
+            let nativeRuntimes: Set<String> = ["python3", "python", "pip", "pip3", "node", "js", "git",
+                                               "curl", "tar", "gzip", "gunzip", "zip", "unzip"]
+            if forced == .native && nativeRuntimes.contains(sub) {
+                return await dispatch(command: sub, args: Array(args.dropFirst()), stdin: stdin, container: container)
+            }
+            return await runRouted(command: sub, args: Array(args.dropFirst()), stdin: stdin, container: container, forced: forced)
 
         case "edit", "nano", "vi":
             guard let target = args.first else {
@@ -1036,7 +1100,7 @@ final class TermuxShellEngine: ObservableObject {
                 if let err = res.error { return ("\(command): \(err)", false) }
                 return (formatJSOutput(res), true)
             }
-            return ("sh: không tìm thấy lệnh '\(command)'. Gõ `help`, `apt list`, hoặc `apt search <tên>`.", false)
+            return await runRouted(command: command, args: args, stdin: stdin, container: container, forced: nil)
         }
     }
 
@@ -1330,6 +1394,200 @@ final class TermuxShellEngine: ObservableObject {
         "tmux": "Không cần tmux: chạy đa tab Terminal/AI/Công cụ ngay trong app.",
         "docker": "iOS không hỗ trợ Docker daemon cục bộ; dùng `remote docker ...` qua PC Bridge."
     ]
+
+    private static let interactiveCommands: Set<String> = [
+        "vim", "nano", "vi", "emacs", "htop", "top", "less", "more", "man", "tmux",
+        "ssh", "sftp", "ftp", "telnet", "irb", "psql", "sqlite3", "lua", "bash", "zsh", "fish"
+    ]
+
+    private func commandLine(_ command: String, _ args: [String]) -> String {
+        ([command] + args).map(ShellSyntax.quote).joined(separator: " ")
+    }
+
+    private func runRouted(command: String, args: [String], stdin: String?, container: AppContainer,
+                           forced: EngineKind?) async -> (output: String, succeeded: Bool) {
+        guard let router else {
+            return ("sh: router chưa sẵn sàng.", false)
+        }
+        let line = commandLine(command, args)
+        let nativeAvailable: Bool
+        if let nativeEngine {
+            nativeAvailable = await nativeEngine.pathContains(command)
+        } else {
+            nativeAvailable = false
+        }
+        let interactive = Self.interactiveCommands.contains(command)
+        var emulatedAvailable = false
+        if container.linux.defaultEnvironment != nil,
+           forced == .emulated || (forced == nil && (interactive || !nativeAvailable)) {
+            emulatedAvailable = await container.linux.hasCommand(command)
+        }
+
+        var kind: EngineKind
+        var reason: String
+        if let forced {
+            kind = forced
+            reason = "ép bằng lệnh \(forced.label)"
+        } else if let decision = router.decision(
+            for: command,
+            builtin: false,
+            nativeAvailable: nativeAvailable,
+            emulatedAvailable: emulatedAvailable,
+            remoteAvailable: false,
+            interactive: interactive
+        ) {
+            kind = decision.kind
+            reason = decision.reason
+        } else {
+            let hint = interactive
+                ? "Lệnh này cần môi trường Linux. Vào Công cụ → Môi trường Linux để tạo Alpine Dev."
+                : "Gợi ý: `apt update && apt install <gói>` trong môi trường Linux, hoặc `pkg install <gói>` nếu là gói Python thuần."
+            return ("sh: không tìm thấy lệnh '\(command)'.\n\(hint)", false)
+        }
+
+        do {
+            let result: EngineResult
+            switch kind {
+            case .native:
+                guard let nativeEngine else { throw HybridError.engineUnavailable("Tầng native chưa sẵn sàng.") }
+                result = try await nativeEngine.run(line, stdin: stdin.map { Data($0.utf8) },
+                                                   cwd: commandDirectory, environment: env)
+            case .emulated:
+                result = try await container.linux.run(line, stdin: stdin.map { Data($0.utf8) },
+                                                       cwd: commandDirectory, environment: env)
+            case .remote:
+                let remote = await RemoteHostBridge.run(arguments: [command] + args)
+                return (remote.0, remote.1)
+            }
+            var text = result.combinedText
+            if !result.succeeded && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                text = "\(command): kết thúc với \(result.exitDescription) (\(kind.label))"
+            }
+            if kind == .emulated && reason.contains("fallback") {
+                text = "[→ giả lập]\n" + text
+            }
+            return (text, result.succeeded)
+        } catch {
+            if kind == .native && emulatedAvailable {
+                if let fallback = try? await container.linux.run(line, stdin: stdin.map { Data($0.utf8) },
+                                                                 cwd: commandDirectory, environment: env) {
+                    return ("[→ giả lập] " + error.localizedDescription + "\n" + fallback.combinedText, fallback.succeeded)
+                }
+            }
+            return (error.localizedDescription, false)
+        }
+    }
+
+    private func runWhich(args: [String], container: AppContainer) async -> (output: String, succeeded: Bool) {
+        let all = args.contains("-a")
+        let names = args.filter { !$0.hasPrefix("-") }
+        guard let target = names.first, !target.isEmpty else {
+            return ("Cách dùng: which [-a] <lệnh>", false)
+        }
+        var rows: [String] = []
+        if let expansion = aliases[target] {
+            rows.append("\(target): alias → \(expansion) [native]")
+        }
+        if Self.commands.contains(target) || target == "which" {
+            rows.append("\(target): builtin trong app [native]")
+        }
+        if let script = container.pythonRuntime.consoleScripts()[target] {
+            rows.append("\(target): CLI Python (\(script)) [native]")
+        }
+        let nativeCommands = Set(IosSystemBridge.commandNames())
+        if nativeCommands.contains(target) {
+            rows.append("\(target): ios_system [native]")
+        }
+        if !all && !rows.isEmpty {
+            return (rows[0], true)
+        }
+        if let env = container.linux.defaultEnvironment {
+            let guestHasTarget = await container.linux.hasCommand(target)
+            if guestHasTarget {
+                rows.append("\(target): \(env.name) [giả lập]")
+            }
+        }
+        if rows.isEmpty {
+            return ("\(target): không tìm thấy. Thử `apt install \(target)` trong môi trường Linux.", false)
+        }
+        if !all, rows.count > 1 { rows = [rows[0]] }
+        return (rows.joined(separator: "\n"), true)
+    }
+
+    private func runApt(args: [String], container: AppContainer) async -> (output: String, succeeded: Bool) {
+        let filtered = args.filter { $0 != "-y" && $0 != "--yes" && $0 != "-q" && $0 != "--quiet" }
+        guard let sub = filtered.first?.lowercased() else {
+            return ("""
+            apt / apt-get (môi trường Linux giả lập):
+              apt update                  Cập nhật chỉ mục gói Alpine
+              apt upgrade                 Nâng cấp toàn bộ gói
+              apt install <gói...>        Cài gói (tự đổi tên Debian → Alpine)
+              apt remove <gói...>         Gỡ gói
+              apt search <từ_khóa>        Tìm gói trong kho Alpine
+              apt list                    Liệt kê gói đã cài
+              apt show <gói>              Thông tin gói
+            Chưa có môi trường? Vào Công cụ → Môi trường Linux để tạo Alpine.
+            Gói Python thuần có thể dùng `pkg install <gói>`.
+            """, true)
+        }
+
+        guard container.linux.defaultEnvironment != nil else {
+            let message = """
+            Chưa có môi trường Linux nên apt không thể cài gói ELF.
+            Vào Công cụ → Môi trường Linux → Tạo môi trường (Alpine nhẹ hoặc Alpine Dev).
+            Trong lúc chờ, gói Python thuần dùng: pkg install <gói>
+            """
+            return (message, false)
+        }
+
+        let guest: String
+        switch sub {
+        case "update":
+            guest = "apk update"
+        case "upgrade":
+            guest = "apk upgrade"
+        case "install", "add":
+            let packages = Array(filtered.dropFirst())
+            guard !packages.isEmpty else { return ("Cách dùng: apt install <gói...>", false) }
+            do {
+                let result = try await container.linux.installPackages(packages)
+                container.linux.invalidateCommandCache()
+                var text = result.combinedText
+                if result.succeeded {
+                    text += "\nĐã cài: \(packages.map(AlpinePackageMap.translate).joined(separator: ", ")). Gõ trực tiếp tên lệnh để chạy."
+                }
+                return (text, result.succeeded)
+            } catch {
+                return (error.localizedDescription, false)
+            }
+        case "remove", "del", "purge", "uninstall":
+            let packages = Array(filtered.dropFirst())
+            guard !packages.isEmpty else { return ("Cách dùng: apt remove <gói...>", false) }
+            guest = "apk del " + packages.map(AlpinePackageMap.translate).map(ShellSyntax.quote).joined(separator: " ")
+            container.linux.invalidateCommandCache()
+        case "search":
+            let query = filtered.dropFirst().joined(separator: " ")
+            guard !query.isEmpty else { return ("Cách dùng: apt search <từ_khóa>", false) }
+            guest = "apk search " + ShellSyntax.quote(query)
+        case "list":
+            guest = "apk list --installed"
+        case "show", "info":
+            let packages = Array(filtered.dropFirst())
+            guard !packages.isEmpty else { return ("Cách dùng: apt show <gói>", false) }
+            guest = "apk info " + packages.map(AlpinePackageMap.translate).map(ShellSyntax.quote).joined(separator: " ")
+        case "doctor":
+            let result = try? await container.linux.run("apk --version; ls -l /etc/resolv.conf; python3 -c 'import sqlite3; print(sqlite3.sqlite_version)'", stdin: nil, cwd: "", environment: [:])
+            return (result?.combinedText ?? "Không chạy được chẩn đoán.", result?.succeeded ?? false)
+        default:
+            return ("apt: không rõ lệnh con '\(sub)'. Gõ `apt` để xem hướng dẫn.", false)
+        }
+        do {
+            let result = try await container.linux.run(guest, stdin: nil, cwd: "", environment: [:])
+            return (result.combinedText, result.succeeded)
+        } catch {
+            return (error.localizedDescription, false)
+        }
+    }
 
     private func runPkg(args: [String], container: AppContainer) async -> (output: String, succeeded: Bool) {
         let filtered = args.filter { $0 != "-y" && $0 != "--yes" }

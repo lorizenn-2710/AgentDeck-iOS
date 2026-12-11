@@ -3,5 +3,8 @@
 
 #import "PythonBridge.h"
 #import "CrashShim.h"
+#import "IosSystemBridge.h"
+#import "IshBridge.h"
+#import "TarGz.h"
 
 #endif

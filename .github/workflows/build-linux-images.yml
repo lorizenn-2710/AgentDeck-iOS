@@ -1,0 +1,72 @@
+name: Build Linux images
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["linux-images-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld libsqlite3-dev libarchive-dev ninja-build python3-pip
+          python3 -m pip install --break-system-packages meson
+
+      - name: Fetch and build iSH CLI
+        run: |
+          bash scripts/fetch_ish.sh
+          bash scripts/build_ish_cli.sh
+
+      - name: Build Alpine base and dev images
+        env:
+          BASE_URL: https://github.com/${{ github.repository }}/releases/download/linux-images-v1
+        run: |
+          ISH_BIN="$PWD/Vendor/ish/build-linux/ish" \
+          FAKEFSIFY="$PWD/Vendor/ish/build-linux/tools/fakefsify" \
+          bash scripts/build_linux_images.sh
+
+      - name: Verify images boot and report measurements
+        run: |
+          set -euo pipefail
+          ISH="$PWD/Vendor/ish/build-linux/ish"
+          "$ISH" -f build/linux-images/alpine-i386-base /bin/sh -c 'echo base-ok; apk --version'
+          "$ISH" -f build/linux-images/alpine-i386-dev /bin/sh -c 'echo dev-ok; jq --version; python3 -c "import sqlite3; print(sqlite3.sqlite_version)"'
+          cat build/linux-images/bench.txt
+          cat build/linux-images/environments.json
+          ISH_BIN="$ISH" IMAGE="$PWD/build/linux-images/alpine-i386-dev" bash scripts/test_linux_commands.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-images
+          if-no-files-found: error
+          path: |
+            build/linux-images/alpine-i386-base.tar.gz
+            build/linux-images/alpine-i386-dev.tar.gz
+            build/linux-images/environments.json
+            build/linux-images/bench.txt
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/linux-images-v') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="linux-images-v1"
+          assets=(build/linux-images/alpine-i386-base.tar.gz build/linux-images/alpine-i386-dev.tar.gz build/linux-images/environments.json build/linux-images/bench.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
+              --title "Linux images" --notes "Alpine i386 fakefs images for AgentDeck Linux environments. Install from the app; checksums are in environments.json."
+          fi

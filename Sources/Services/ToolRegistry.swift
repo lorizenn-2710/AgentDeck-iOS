@@ -72,11 +72,13 @@ final class ToolRegistry {
         var defs: [ToolDefinition] = [
             ToolDefinition(
                 name: "sh",
-                description: "Run a POSIX-style sandbox shell over the Workspace (pipes |, >, >>, <, &&, ||, heredoc). Builtins include ls, cat, grep, sed, find, tar, gzip, zip, curl, python3, pip, pkg and local git snapshots. Native Linux binaries (apt, gcc, ffmpeg) need SSH/PC Bridge.",
+                description: "Run a POSIX-style sandbox shell over the Workspace (pipes |, >, >>, <, &&, ||, heredoc, set -o pipefail). Commands route automatically: builtins/python/ios_system run native; apt/apk-installed Linux tools (gcc, jq, git, awk…) run in the iSH emulated environment; remote runs via the configured PC Bridge. Use `which -a <cmd>` to see every provider.",
                 parametersSchema: [
                     "type": "object",
                     "properties": [
-                        "command": ["type": "string", "description": "Shell command line to run inside Workspace"]
+                        "command": ["type": "string", "description": "Shell command line to run inside Workspace"],
+                        "engine": ["type": "string", "enum": ["auto", "native", "emu", "remote"],
+                                   "description": "auto (router), native (in-process), emu (iSH Linux), remote (PC Bridge)"]
                     ],
                     "required": ["command"]
                 ]
@@ -584,7 +586,16 @@ final class ToolRegistry {
 
         switch name {
         case "sh":
-            let cmd = args["command"] as? String ?? ""
+            let rawCommand = args["command"] as? String ?? ""
+            let engine = (args["engine"] as? String ?? "auto").lowercased()
+            let prefix: String
+            switch engine {
+            case "native": prefix = "native "
+            case "emu", "emulated", "linux": prefix = "emu "
+            case "remote": prefix = "remote "
+            default: prefix = ""
+            }
+            let cmd = prefix + rawCommand
             if let exec = shellExecutor {
                 (output, succeeded) = await exec(cmd)
                 exitCode = succeeded ? 0 : 1

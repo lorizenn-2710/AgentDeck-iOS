@@ -21,6 +21,7 @@ final class AppContainer: ObservableObject {
     let audio: AudioRecorderService
     let biometrics: BiometricLockService
     let shell: TermuxShellEngine
+    let linux: LinuxEnvironmentManager
     let approval = AgentApproval()
     @Published var terminalTask: Task<Void, Never>?
     @Published var agentTask: Task<Void, Never>?
@@ -57,8 +58,11 @@ final class AppContainer: ObservableObject {
         let aud = AudioRecorderService(workspace: ws, audit: logger, media: media)
         let bio = BiometricLockService()
         let sh = TermuxShellEngine()
+        let linuxEnvironments = LinuxEnvironmentManager(workspaceURL: ws.filesRootURL,
+                                                        homeURL: ws.rootURL.appendingPathComponent("home", isDirectory: true))
         let tester = SelfTestRunner(
-            workspace: ws, pythonRuntime: py, jsRuntime: js, diagnostics: diag, skills: skillService, shell: sh
+            workspace: ws, pythonRuntime: py, jsRuntime: js, diagnostics: diag, skills: skillService,
+            shell: sh, linux: linuxEnvironments
         )
 
         self.workspace = ws
@@ -77,6 +81,7 @@ final class AppContainer: ObservableObject {
         self.audio = aud
         self.biometrics = bio
         self.shell = sh
+        self.linux = linuxEnvironments
 
         logger.onEntry = { [weak diag] entry in
             guard entry.isError else { return }

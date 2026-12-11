@@ -16,7 +16,7 @@ on:
         description: Release version (e.g. 0.1.0) to publish GitHub Release + SideStore/AltStore source.json
         type: string
         required: false
-        default: "0.1.0"
+        default: "0.3.0"
       publish_release:
         description: Publish GitHub Release & SideStore/Feather source.json
         type: boolean
@@ -29,7 +29,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     env:
       REQUESTED_BUNDLE_ID: ${{ inputs.bundle_id || 'com.astrix.agentdeck' }}
       REQUESTED_VERSION: ${{ inputs.release_version }}
@@ -84,17 +84,31 @@ jobs:
       - name: Prepare embedded dependencies
         run: |
           set -euo pipefail
-          brew install xcodegen shellcheck
+          brew install xcodegen shellcheck meson ninja llvm
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
           bash scripts/fetch_python_ios.sh
+          bash scripts/fetch_ios_system.sh
+          bash scripts/fetch_ish.sh
           bash scripts/verify_static.sh
+          bash scripts/test_router.sh
           xcodegen generate
 
-      - name: Build unsigned device and simulator
+      - name: Build iSH core and unsigned app
         run: |
           set -euo pipefail
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
           for sdk in iphoneos iphonesimulator; do
             destination='generic/platform=iOS'
+            arch='arm64'
             if [[ "$sdk" == iphonesimulator ]]; then destination='generic/platform=iOS Simulator'; fi
+            bash scripts/build_ish_ios.sh "$sdk" "$arch"
+            ios_frameworks="$(pwd)/Vendor/ios_system/current-$sdk"
+            python_frameworks="$(pwd)/Vendor/Python.xcframework/ios-arm64"
+            if [[ "$sdk" == "iphonesimulator" ]]; then
+              python_frameworks="$(pwd)/Vendor/Python.xcframework/ios-arm64_x86_64-simulator"
+            fi
+            ish_headers="$(pwd)/Vendor/ish-src $(pwd)/Vendor/ish"
+            ish_libs="$(pwd)/Vendor/ish/lib/$sdk"
             xcodebuild -project AgentDeck.xcodeproj -scheme AgentDeck -configuration Release \
               -sdk "$sdk" -destination "$destination" -derivedDataPath build/DerivedData \
               -skipPackagePluginValidation \
@@ -102,6 +116,10 @@ jobs:
               "MARKETING_VERSION=$APP_VERSION" \
               "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" \
               "GOOGLE_OAUTH_CLIENT_SECRET=$GOOGLE_OAUTH_CLIENT_SECRET" \
+              "FRAMEWORK_SEARCH_PATHS=$ios_frameworks $python_frameworks" \
+              "HEADER_SEARCH_PATHS=$ish_headers" \
+              "LIBRARY_SEARCH_PATHS=$ish_libs" \
+              "OTHER_LDFLAGS=-framework ios_system -framework files -framework shell -framework tar -framework text -framework awk -framework curl_ios -framework libssh2 -framework openssl -lish -lish_emu -lfakefs" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' \
               AD_HOC_CODE_SIGNING_ALLOWED=NO build
             python3 scripts/verify_bundle.py "build/DerivedData/Build/Products/Release-$sdk/AgentDeck.app" "$sdk"
@@ -125,7 +143,7 @@ jobs:
             --version "$APP_VERSION" \
             --bundle-id "$REQUESTED_BUNDLE_ID" \
             --ipa-path build/AgentDeck-iOS-unsigned.ipa \
-            --notes "AgentDeck ${APP_VERSION} (build ${BUILD_NUMBER}) — AuthKit ChatGPT/Google, crash diagnostics ZIP, tar/gzip in CPython, pkg doctor, agent tool audit trail." \
+            --notes "AgentDeck ${APP_VERSION} (build ${BUILD_NUMBER}) — HybridShell: ios_system native + iSH Alpine, apt→apk, Linux environment manager, route.json, crash diagnostics, AuthKit." \
             --out build/source.json
 
       - uses: actions/upload-artifact@v4
