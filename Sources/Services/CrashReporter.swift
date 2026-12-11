@@ -13,8 +13,8 @@ enum CrashReporter {
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let logURL = directory.appendingPathComponent("signal-crash.log")
         // Keep the previous file bounded; DiagnosticsStore imports it first.
-        if let size = try? fm.attributesOfItem(atPath: logURL.path)[.size] as? NSNumber,
-           size.intValue > 262_144 {
+        if let attributes = try? fm.attributesOfItem(atPath: logURL.path),
+           let size = attributes[.size] as? NSNumber, size.intValue > 262_144 {
             try? fm.removeItem(at: logURL)
         }
         ADInstallCrashHandler(logURL.path)
