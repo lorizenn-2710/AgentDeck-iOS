@@ -69,8 +69,8 @@ Pip hỗ trợ wheel thuần Python từ PyPI, ràng buộc phiên bản, marker
 Trên macOS dùng Xcode 26 hoặc 27 và XcodeGen.
 
 ```bash
-brew install xcodegen meson ninja llvm
-export PATH="$(brew --prefix llvm)/bin:$PATH"
+brew install xcodegen meson ninja llvm lld
+export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
 bash scripts/fetch_python_ios.sh
 bash scripts/fetch_ios_system.sh
 bash scripts/fetch_ish.sh

@@ -29,10 +29,61 @@ enum AgentStreamError: LocalizedError {
         case .invalidCheckpoint: return "Checkpoint của lượt trước không nhất quán. Hãy bỏ checkpoint và bắt đầu lượt mới."
         }
     }
+
+    /// Turn a provider error object into a Vietnamese cause plus an action hint.
+    /// OpenAI uses `error.code`/`error.type`, Gemini `error.status`, Anthropic
+    /// `error.type`; unknown shapes fall back to the provider message.
+    static func providerFailure(_ error: [String: Any]) -> String {
+        let code = [error["code"], error["type"], error["status"]]
+            .compactMap { $0 as? String }
+            .joined(separator: " ")
+            .lowercased()
+        if code.contains("invalid_api_key") || code.contains("unauthenticated")
+            || code.contains("api_key_invalid") || code.contains("permission_denied") {
+            return "API key không hợp lệ hoặc đã bị thu hồi — kiểm tra lại key/đăng nhập"
+        }
+        if code.contains("insufficient_quota") || code.contains("resource_exhausted")
+            || code.contains("rate_limit") || code.contains("billing") {
+            return "Hết hạn mức hoặc bị giới hạn tần suất — đợi rồi thử lại hoặc đổi key"
+        }
+        if code.contains("model_not_found") || code.contains("not_found") {
+            return "Model hoặc endpoint không tồn tại — kiểm tra tên model và Base URL"
+        }
+        if code.contains("context_length") || code.contains("too_many_tokens")
+            || code.contains("invalid_argument") && code.contains("token") {
+            return "Ngữ cảnh quá dài — rút ngắn hội thoại hoặc bớt ảnh"
+        }
+        if let message = error["message"] as? String, !message.isEmpty {
+            return String(message.prefix(240))
+        }
+        return "lỗi không rõ từ nhà cung cấp"
+    }
 }
 
-struct AgentSSEDecoder {
-    private var line = Data()
+/// Retry-After is either delta-seconds or an HTTP-date (RFC 9110 §10.2.3).
+enum AgentRetryPolicy {
+    static func retryAfterSeconds(_ raw: String?, now: Date = Date()) -> TimeInterval? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+        if let seconds = TimeInterval(raw) { return max(0, seconds) }
+        let formats = [
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEEE, dd-MMM-yy HH:mm:ss zzz",
+            "EEE MMM d HH:mm:ss yyyy"
+        ]
+        for format in formats {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = format
+            if let date = formatter.date(from: raw) {
+                return max(0, date.timeIntervalSince(now))
+            }
+        }
+        return nil
+    }
+}
+
+struct AgentSSEDecoder {    private var line = Data()
     private var fields: [String] = []
     private var skipLF = false
     private var firstLine = true
@@ -87,7 +138,9 @@ struct AgentStreamingTurn {
     mutating func markDone() { done = true }
 
     mutating func ingest(_ event: [String: Any], gemini: Bool) throws -> String {
-        if event["error"] is [String: Any] { throw AgentStreamError.providerStopped("stream error") }
+        if let error = event["error"] as? [String: Any] {
+            throw AgentStreamError.providerStopped(AgentStreamError.providerFailure(error))
+        }
         var token = ""
         if gemini {
             if let feedback = event["promptFeedback"] as? [String: Any],

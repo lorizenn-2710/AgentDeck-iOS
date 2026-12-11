@@ -20,7 +20,6 @@ struct AgentDeckApp: App {
                 .environmentObject(container.authSession)
                 .environmentObject(container.browser)
                 .environmentObject(container.selfTester)
-                .preferredColorScheme(.dark)
                 .onReceive(NotificationCenter.default.publisher(for: .agentDeckTriggerBlackoutRecord)) { _ in
                     guard !container.biometrics.isLocked else { return }
                     container.selectedTab = 3

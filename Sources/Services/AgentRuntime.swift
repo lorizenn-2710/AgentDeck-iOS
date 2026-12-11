@@ -291,7 +291,9 @@ final class AgentRuntime {
             endpoint.path = base + "/chat/completions"
         }
         guard let url = endpoint.url else { throw URLError(.badURL) }
-        var request = URLRequest(url: url, timeoutInterval: 65)
+        // timeoutIntervalForRequest is URLSession's inactivity timer: it fires
+        // when no bytes arrive for 60 s, which is the stream idle limit.
+        var request = URLRequest(url: url, timeoutInterval: 60)
         request.httpMethod = "POST"
         for (name, value) in provider.extraHeaders where endpoint.scheme == "https" {
             request.setValue(value, forHTTPHeaderField: name)
@@ -345,9 +347,16 @@ final class AgentRuntime {
         for attempt in 0...3 {
             try Task.checkCancellation()
             onStream("")
+            var receivedPartial = false
             do {
-                return try await readStream(request, gemini: gemini, onStream: onStream)
+                return try await readStream(request, gemini: gemini) { text in
+                    if !text.isEmpty { receivedPartial = true }
+                    onStream(text)
+                }
             } catch {
+                // Never replay a turn that already produced text for the user:
+                // the transcript would jump backwards or duplicate content.
+                if receivedPartial { throw error }
                 // A revoked/rotated OAuth token may still look unexpired. Refresh
                 // once and retry the same request with the new bearer.
                 if let streamError = error as? AgentStreamError,
@@ -367,11 +376,11 @@ final class AgentRuntime {
                 }
                 let delay: TimeInterval?
                 switch error {
-                case AgentStreamError.http(let code, let retry) where [429, 502, 503].contains(code):
+                case AgentStreamError.http(let code, let retry)
+                    where [429, 500, 502, 503, 504].contains(code):
                     delay = retry
-                case AgentStreamError.interruptedStream:
-                    delay = nil
-                case let network as URLError where [.timedOut, .networkConnectionLost, .notConnectedToInternet].contains(network.code):
+                case let network as URLError
+                    where [.timedOut, .networkConnectionLost, .notConnectedToInternet].contains(network.code):
                     delay = nil
                 default: throw error
                 }
@@ -388,7 +397,7 @@ final class AgentRuntime {
         defer { bytes.task.cancel() }
         guard let response = response as? HTTPURLResponse else { throw AgentStreamError.invalidResponse }
         guard (200...299).contains(response.statusCode) else {
-            let retry = response.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+            let retry = AgentRetryPolicy.retryAfterSeconds(response.value(forHTTPHeaderField: "Retry-After"))
             throw AgentStreamError.http(response.statusCode, retry)
         }
         var turn = AgentStreamingTurn()

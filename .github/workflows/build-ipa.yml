@@ -84,8 +84,8 @@ jobs:
       - name: Prepare embedded dependencies
         run: |
           set -euo pipefail
-          brew install xcodegen shellcheck meson ninja llvm
-          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          brew install xcodegen shellcheck meson ninja llvm lld
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
           bash scripts/fetch_python_ios.sh
           bash scripts/fetch_ios_system.sh
           bash scripts/fetch_ish.sh
@@ -96,7 +96,7 @@ jobs:
       - name: Build iSH core and unsigned app
         run: |
           set -euo pipefail
-          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
           for sdk in iphoneos iphonesimulator; do
             destination='generic/platform=iOS'
             arch='arm64'

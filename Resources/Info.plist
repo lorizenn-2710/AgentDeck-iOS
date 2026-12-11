@@ -77,8 +77,6 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>UIUserInterfaceStyle</key>
-	<string>Dark</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AgentDeck chạy dự án web cục bộ, quét dịch vụ trong mạng LAN và kết nối máy chủ phát triển trên mạng của bạn.</string>
 	<key>NSBonjourServices</key>

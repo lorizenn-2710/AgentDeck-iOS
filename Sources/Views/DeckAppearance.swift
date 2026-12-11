@@ -33,18 +33,24 @@ struct DeckAppearance: DynamicProperty {
     @AppStorage("deckAccent") var accentName = "Theme"
     @AppStorage("deckCompact") var compact = false
     @AppStorage("deckGlass") var glass = true
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    var background: Color { theme.colors.background }
-    var panel: Color { theme.colors.panel }
-    var elevated: Color { theme.colors.panel.opacity(0.95) }
-    var surfaceRaised: Color { Color(hex: 0x1A2230) }
-    var border: Color { Color.white.opacity(0.08) }
-    var borderSubtle: Color { Color.white.opacity(0.08) }
+    private var isLight: Bool { colorScheme == .light }
+
+    /// Light mode uses the system semantic surfaces so Dynamic Type, Increase
+    /// Contrast and system materials keep working. The five OLED palettes are
+    /// only applied in Dark mode.
+    var background: Color { isLight ? Color(.systemGroupedBackground) : theme.colors.background }
+    var panel: Color { isLight ? Color(.secondarySystemGroupedBackground) : theme.colors.panel }
+    var elevated: Color { isLight ? Color(.systemBackground) : theme.colors.panel.opacity(0.95) }
+    var surfaceRaised: Color { isLight ? Color(.tertiarySystemGroupedBackground) : Color(hex: 0x1A2230) }
+    var border: Color { isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.08) }
+    var borderSubtle: Color { border }
     var danger: Color { Color(hex: 0xFB7185) }
     var warning: Color { Color(hex: 0xFBBF24) }
     var info: Color { Color(hex: 0x38BDF8) }
-    var text: Color { theme.colors.text }
+    var text: Color { isLight ? Color.primary : theme.colors.text }
     var accent: Color {
         switch accentName {
         case "Mint": return .mint
@@ -86,20 +92,21 @@ struct ExtraKeyStorage: DynamicProperty {
 
 struct DeckSurface: ViewModifier {
     var appearance: DeckAppearance
+    var cornerRadius: CGFloat = 20
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         if appearance.glass && !reduceTransparency {
             if #available(iOS 26.0, *) {
-                content.glassEffect(.regular, in: .rect(cornerRadius: 20))
+                content.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
             } else {
-                content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
             }
         } else {
             content
-                .background(appearance.panel, in: RoundedRectangle(cornerRadius: 20))
+                .background(appearance.panel, in: RoundedRectangle(cornerRadius: cornerRadius))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 20)
+                    RoundedRectangle(cornerRadius: cornerRadius)
                         .strokeBorder(appearance.border, lineWidth: 0.75)
                 )
         }

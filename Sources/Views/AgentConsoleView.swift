@@ -475,7 +475,7 @@ struct AgentConsoleView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .modifier(DeckSurface(appearance: appearance, cornerRadius: 24))
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
         }

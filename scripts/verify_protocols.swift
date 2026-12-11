@@ -132,6 +132,19 @@ enum VerifyProtocols {
         rejects { _ = try AgentTurnPolicy.select(older: [], active: active + active, user: user, budget: 400) }
         rejects { _ = try AgentTurnPolicy.select(older: history, active: active, user: user, budget: 2) }
 
+        // Retry-After: delta-seconds and HTTP-date.
+        precondition(AgentRetryPolicy.retryAfterSeconds("12") == 12)
+        precondition(AgentRetryPolicy.retryAfterSeconds("0") == 0)
+        precondition(AgentRetryPolicy.retryAfterSeconds(nil) == nil)
+        precondition(AgentRetryPolicy.retryAfterSeconds("not a date") == nil)
+        let now = Date(timeIntervalSince1970: 1_700_000_580) // 2023-11-14T22:23:00Z
+        precondition(AgentRetryPolicy.retryAfterSeconds("Tue, 14 Nov 2023 22:23:20 GMT", now: now) == 20)
+        // Provider error mapping keeps the cause and suggests an action.
+        precondition(AgentStreamError.providerFailure(["code": "invalid_api_key"]).contains("API key"))
+        precondition(AgentStreamError.providerFailure(["status": "RESOURCE_EXHAUSTED"]).contains("hạn mức"))
+        precondition(AgentStreamError.providerFailure(["type": "model_not_found"]).contains("Model"))
+        precondition(AgentStreamError.providerFailure(["message": "boom"]) == "boom")
+
         let prior = ChatMessage(role: .user, content: "before")
         var transient = ChatMessage(role: .assistant, content: "try again")
         transient.transient = true
