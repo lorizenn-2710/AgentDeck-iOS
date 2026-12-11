@@ -388,3 +388,38 @@ Mức: **P0** crash/mất dữ liệu/không dùng được; **P1** sai chức n
 - Không chứng minh bất kỳ luồng nào chạy trên iPhone/iPad/simulator.
 - Không có ảnh chụp trước/sau; không có số đo khởi động, bộ nhớ, khung hình.
 - Không kiểm chứng OAuth/stream/mạng thật với tài khoản người dùng.
+
+## 12. Trạng thái khắc phục (cập nhật sau audit)
+
+Trạng thái **“đã sửa mã”** nghĩa là thay đổi đã nằm trong commit; **chưa** có nghĩa là chưa được build/ảnh
+chụp/thiết bị xác nhận. Không mục nào ở đây được coi là “đã đạt”.
+
+| ID | Trạng thái | Ghi chú |
+|---|---|---|
+| AD-D01 | **Hạ tầng đã gỡ** | release `linux-images-v1` + manifest HTTP 200, SHA-256 khớp; app vẫn cần build mới để dùng |
+| AD-A01, AD-A02 | Đã sửa mã | bỏ khóa plist + `preferredColorScheme`; Light dùng màu semantic |
+| AD-A03 | Một phần | đã bật `.sidebarAdaptable`; đa cửa sổ (`MultipleScenes`) vẫn `false` |
+| AD-A04 | Đã sửa mã | `DeckSurface` áp cho composer; toggle Liquid Glass có tác dụng |
+| AD-A05 | Một phần | ghi `Config/schema.json`, sao lưu JSON hỏng trước khi fallback; chưa có migration test |
+| AD-A06 | Một phần | key pill dùng `minHeight`; còn nhiều font cố định |
+| AD-A08 | Phần lớn | đã thêm nhãn cho các nút icon chính; cần rà VoiceOver trên máy |
+| AD-B01 | Đã sửa mã | onboarding 3 bước, có “Bỏ qua” |
+| AD-B05 | Đã sửa mã | đổi “Tệp tin Filza” → “Tệp tin” |
+| AD-B09, AD-B10 | Chưa | editor chưa dùng `language`; terminal chưa remap ANSI |
+| AD-C01 | Một phần | có `ConnectivityMonitor`; chưa gom mọi chỗ về một `NetworkClient` |
+| AD-C02 | Đã sửa mã | request timeout 60 s = idle stream |
+| AD-C03, AD-C04, AD-C05, AD-C06, AD-C09 | Đã sửa mã | không replay sau partial; retry 500/504; HTTP-date; map lỗi; refresh báo hết hạn |
+| AD-C07 | Một phần | banner mất kết nối + tự cập nhật; chưa có hàng đợi gửi lại |
+| AD-C10, AD-C11, AD-C12 | Chưa | SSH native, thông báo cục bộ, `handleEventsForBackgroundURLSession` |
+| AD-D02 | Chưa | `git clone` vẫn bị từ chối có chủ đích |
+| AD-D06 | Đã sửa mã | bỏ tuyên bố “phím âm lượng”, nêu đúng Camera Control |
+| AD-F01 | Một phần | đã có schema + backup; chưa có nút Sao lưu/Khôi phục/Xóa toàn bộ |
+| AD-F02 | Đã sửa mã | `SecretRedactor` lọc key/token trước khi ghi audit/diagnostics |
+| AD-G01, AD-G03 | Đã sửa mã | 0 chuỗi UI tiếng Anh; `check_strings.py --strict` chạy trong CI |
+| AD-G02, AD-G04 | Một phần | có `docs/GLOSSARY.md`; chưa có String Catalog đầy đủ |
+| AD-T01, AD-T03, AD-T05 | Chưa | chưa có test target/snapshot/XCUITest/iOS 18–26 simulator |
+| AD-T04 | Đã có tài liệu | `docs/QA-CHECKLIST.md` 40 bước; người dùng chạy trên iPhone |
+
+Bằng chứng build hiện tại: xem các run `48794092213` (image Linux, success) và run build iOS gần nhất trong
+`gh run list --repo lorizenn-2710/AgentDeck-iOS`. Chỉ khi run iOS xanh mới được coi là “biên dịch/link được”.
+
