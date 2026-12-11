@@ -6,6 +6,7 @@ struct WorkbenchView: View {
     @EnvironmentObject private var audio: AudioRecorderService
     @EnvironmentObject private var camera: BlackoutCameraService
     @EnvironmentObject private var diagnostics: DiagnosticsStore
+    @State private var pipCount = 0
     private let appearance = DeckAppearance()
 
     var body: some View {
@@ -19,6 +20,10 @@ struct WorkbenchView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Công cụ")
             .navigationBarTitleDisplayMode(.large)
+            .task {
+                let runtime = container.pythonRuntime
+                pipCount = await Task.detached(priority: .utility) { runtime.pipList().count }.value
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -35,7 +40,7 @@ struct WorkbenchView: View {
     private var systemStatusSection: some View {
         Section("Trạng thái hệ thống") {
             LabeledContent("Python 3.13") {
-                Text("\(container.pythonRuntime.pipList().count) gói pip")
+                Text("\(pipCount) gói pip")
                     .foregroundStyle(.orange)
                     .font(.subheadline.monospacedDigit())
             }

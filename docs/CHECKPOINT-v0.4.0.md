@@ -33,6 +33,22 @@ Bắt đầu v0.4.0 đúng quy trình prompt: kiểm định có bằng chứng 
 - iSH arm64 chạy trong tiến trình app không jailbreak chưa được chứng minh.
 - Mọi hành vi UI/mạng/OAuth trên thiết bị chưa kiểm.
 
+## Tiến độ thực thi (cập nhật 2026-12-11)
+- P0 hạ tầng **đã gỡ**: `build-linux-images.yml` chạy thành công (`48794092213`); release
+  `linux-images-v1` có base/dev/manifest/bench; manifest trả HTTP 200, URL tuyệt đối; SHA-256 của
+  `alpine-i386-base.tar.gz` khớp manifest (`621f5b08…`).
+- Đã push các commit: `335a157` (hybrid), `9925061` (docs), `f63cbe4` (audit), `198202a`/`8c70d79`
+  (build+QA), `df78633` (light mode/retry), `2150a0d` (target-scoped link + offline banner),
+  `383f615` (ObjC `inputData` + Việt hóa + string gate), `7fc7f85` (simulator arm64 + Google client),
+  `7caca87` (backup JSON/OAuth/a11y), `1c25632` (redaction + onboarding).
+- Sửa build iOS qua các vòng CI: wrapper clang, `lld` cho VDSO, `HEADER_SEARCH_PATHS` phá cmark,
+  selector `stdin` bị macro stdio, và slice x86_64 không có lib iSH (giờ `ARCHS=arm64`).
+- Tiếng Việt: `check_strings.py --strict` = 0 chuỗi UI tiếng Anh; đã nối vào `verify_static.sh`.
+- Đã làm: bỏ ép tối + light mode; iPad `.sidebarAdaptable`; banner mất mạng; `DeckSurface` dùng thật;
+  retry 5xx/`Retry-After` HTTP-date/không replay stream; map lỗi provider; refresh OAuth báo hết hạn;
+  onboarding 3 bước; redaction; backup JSON hỏng + `Config/schema.json`.
+- **Chưa xác nhận:** CI build iOS vẫn đang xử lý (run 6/7); chưa có IPA xanh, chưa có ảnh, chưa chạy iPhone.
+
 ## Việc tiếp theo (theo thứ tự)
 1. Push `main`; chạy `gh workflow run build-linux-images.yml` để có release `linux-images-v1` + manifest
    tuyệt đối; sau đó `build-ipa.yml` cho 0.3.0 và gỡ P0.
