@@ -73,6 +73,15 @@ targets:
         FRAMEWORK_SEARCH_PATHS:
           - "$(inherited)"
           - "$(PROJECT_DIR)/Vendor"
+          - "$(PROJECT_DIR)/Vendor/ios_system/current-$(PLATFORM_NAME)"
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/Vendor/ish-src"
+          - "$(PROJECT_DIR)/Vendor/ish"
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/Vendor/ish/lib/$(PLATFORM_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework ios_system -framework files -framework shell -framework tar -framework text -framework awk -framework curl_ios -framework libssh2 -framework openssl -lish -lish_emu -lfakefs"
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"

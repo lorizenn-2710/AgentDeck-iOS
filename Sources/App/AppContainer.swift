@@ -22,6 +22,7 @@ final class AppContainer: ObservableObject {
     let biometrics: BiometricLockService
     let shell: TermuxShellEngine
     let linux: LinuxEnvironmentManager
+    let connectivity: ConnectivityMonitor
     let approval = AgentApproval()
     @Published var terminalTask: Task<Void, Never>?
     @Published var agentTask: Task<Void, Never>?
@@ -58,6 +59,7 @@ final class AppContainer: ObservableObject {
         let aud = AudioRecorderService(workspace: ws, audit: logger, media: media)
         let bio = BiometricLockService()
         let sh = TermuxShellEngine()
+        let net = ConnectivityMonitor()
         let linuxEnvironments = LinuxEnvironmentManager(workspaceURL: ws.filesRootURL,
                                                         homeURL: ws.rootURL.appendingPathComponent("home", isDirectory: true))
         let tester = SelfTestRunner(
@@ -82,6 +84,8 @@ final class AppContainer: ObservableObject {
         self.biometrics = bio
         self.shell = sh
         self.linux = linuxEnvironments
+        self.connectivity = net
+        net.start()
 
         logger.onEntry = { [weak diag] entry in
             guard entry.isError else { return }

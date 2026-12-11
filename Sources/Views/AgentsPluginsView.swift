@@ -63,6 +63,7 @@ struct AgentsPluginsView: View {
                     Image(systemName: "plus.circle.fill")
                         .foregroundStyle(appearance.accent)
                 }
+                .accessibilityLabel("Thêm mới")
             }
         }
         .sheet(isPresented: $showNewSkillSheet) {

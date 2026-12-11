@@ -99,6 +99,7 @@ struct TerminalView: View {
                 Image(systemName: "ellipsis.circle")
                     .foregroundStyle(appearance.accent)
             }
+            .accessibilityLabel("Tùy chọn Terminal")
         }
     }
 

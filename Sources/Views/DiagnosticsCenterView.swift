@@ -53,6 +53,7 @@ struct DiagnosticsCenterView: View {
                     Image(systemName: "ellipsis.circle")
                         .foregroundStyle(appearance.accent)
                 }
+                .accessibilityLabel("Tùy chọn chẩn đoán")
             }
         }
     }

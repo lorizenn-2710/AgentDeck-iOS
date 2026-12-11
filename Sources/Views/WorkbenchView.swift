@@ -157,7 +157,7 @@ struct WorkbenchView: View {
                 container.selectedTab = 3
             } label: {
                 toolRow(
-                    title: "Tệp tin Filza",
+                    title: "Tệp tin",
                     subtitle: "Soạn Code · Hex · Plist · SQLite · Xem nhanh",
                     icon: "folder.fill",
                     tint: .yellow,

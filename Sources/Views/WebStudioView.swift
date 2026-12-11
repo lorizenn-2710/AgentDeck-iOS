@@ -289,8 +289,10 @@ struct WebStudioView: View {
                 HStack(spacing: 6) {
                     Button { browser.goBack() } label: { Image(systemName: "chevron.left") }
                         .disabled(!browser.canGoBack)
+                        .accessibilityLabel("Quay lại trang trước")
                     Button { browser.goForward() } label: { Image(systemName: "chevron.right") }
                         .disabled(!browser.canGoForward)
+                        .accessibilityLabel("Tiến tới trang sau")
 
                     TextField("Tìm kiếm hoặc nhập URL...", text: $browser.omnibarText)
                         .textFieldStyle(.roundedBorder)
@@ -307,6 +309,7 @@ struct WebStudioView: View {
                     Button { browser.reload() } label: {
                         Image(systemName: browser.isLoading ? "xmark" : "arrow.clockwise")
                     }
+                    .accessibilityLabel(browser.isLoading ? "Dừng tải trang" : "Tải lại trang")
 
                     Menu {
                         Button("Đánh dấu trang", systemImage: "bookmark") {
@@ -328,6 +331,7 @@ struct WebStudioView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
+                    .accessibilityLabel("Tùy chọn trình duyệt")
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -380,6 +384,7 @@ struct WebStudioView: View {
                             .frame(width: 32, height: 32)
                             .background(appearance.panel, in: Circle())
                     }
+                    .accessibilityLabel("Tải lại bản xem trước")
                 }
 
                 if !webServer.isRunning && !webServer.isStarting {

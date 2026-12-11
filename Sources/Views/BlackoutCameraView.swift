@@ -153,7 +153,7 @@ struct BlackoutCameraView: View {
             }
             .padding(.vertical, 4)
 
-            Text("Volume button toggles recording. In OLED Blackout, triple-tap, hold 1.5s, or tap Wake UI. Locking with Side Button safely stops and saves video.")
+            Text("Trên iPhone có nút Camera Control, nhấn nút để bật/tắt ghi. Chế độ nền đen: nhấn 3 lần, giữ 1,5 giây hoặc bấm Hiện giao diện. Khóa bằng nút nguồn sẽ dừng và lưu video an toàn.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -162,7 +162,7 @@ struct BlackoutCameraView: View {
         }
         .padding(.top, 8)
         .background(appearance.background)
-        .navigationTitle("Blackout Cam")
+        .navigationTitle("Camera nền đen")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             _ = await camera.requestPermissionsAndStart()

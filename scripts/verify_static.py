@@ -29,6 +29,9 @@ assert len(info['UISupportedInterfaceOrientations~ipad']) == 4
 for req_key in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription', 'NSFaceIDUsageDescription', 'NSLocalNetworkUsageDescription'):
     assert info.get(req_key), f'Missing {req_key}'
 assert not info.get('NSAppTransportSecurity', {}).get('NSAllowsArbitraryLoads')
+assert not info.get('UIUserInterfaceStyle'), 'Do not force light/dark; follow the system setting'
+for swift in (root / 'Sources').rglob('*.swift'):
+    assert 'preferredColorScheme(.dark)' not in swift.read_text(), f'Forced dark scheme in {swift}'
 assert not list(root.glob('Sources/**/*.entitlements'))
 settings = (root / 'project.yml').read_text()
 assert 'CODE_SIGN_ENTITLEMENTS' not in settings

@@ -4,6 +4,7 @@ struct RootTabView: View {
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var camera: BlackoutCameraService
     @EnvironmentObject private var biometrics: BiometricLockService
+    @EnvironmentObject private var connectivity: ConnectivityMonitor
     @ObservedObject var approval: AgentApproval
     private let appearance = DeckAppearance()
 
@@ -29,6 +30,12 @@ struct RootTabView: View {
                 }
             }
             .tint(appearance.accent)
+            .tabViewStyle(.sidebarAdaptable)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !connectivity.isOnline {
+                    offlineBanner
+                }
+            }
             .disabled(biometrics.isLocked || camera.isBlackoutActive)
             .accessibilityHidden(biometrics.isLocked || camera.isBlackoutActive)
             .environment(\.defaultMinListRowHeight, appearance.compact ? 40 : 49)
@@ -83,6 +90,28 @@ struct RootTabView: View {
                 }
             }
         }
+    }
+
+    private var offlineBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wifi.slash")
+                .font(.footnote.weight(.semibold))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Mất kết nối")
+                    .font(.footnote.weight(.semibold))
+                Text("Kiểm tra Wi-Fi/4G — app sẽ thử lại khi có mạng.")
+                    .font(.caption2)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color.orange)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Mất kết nối mạng. Kiểm tra Wi-Fi hoặc 4G.")
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private var biometricLockOverlay: some View {
