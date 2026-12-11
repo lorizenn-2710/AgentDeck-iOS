@@ -42,6 +42,7 @@ struct LinuxEnvironmentsView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("Tùy chọn môi trường")
             }
         }
         .overlay {
@@ -205,6 +206,7 @@ struct LinuxEnvironmentsView: View {
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
+                        .accessibilityLabel("Tùy chọn cho \(environment.name)")
                     }
                     .font(.caption)
                 }
@@ -343,10 +345,12 @@ private struct LinuxTerminalScreen: View {
                     bridge.session?.write(Data([0x03]))
                 } label: { Image(systemName: "stop.circle") }
                 .disabled(bridge.session == nil)
+                .accessibilityLabel("Dừng lệnh đang chạy")
                 Button {
                     bridge.session?.hangup()
                     dismiss()
                 } label: { Image(systemName: "xmark.circle") }
+                .accessibilityLabel("Đóng terminal")
             }
         }
     }

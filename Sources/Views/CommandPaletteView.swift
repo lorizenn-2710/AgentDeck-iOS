@@ -83,6 +83,7 @@ struct CommandPaletteView: View {
                         Button { query = "" } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                         }
+                        .accessibilityLabel("Xóa nội dung tìm kiếm")
                     }
                 }
                 .padding(12)

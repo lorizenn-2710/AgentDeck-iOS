@@ -18,6 +18,8 @@ enum WorkspaceError: LocalizedError {
 
 // JSON codecs are used only on queue; URLs are immutable and file operations use Foundation's thread-safe FileManager.
 final class WorkspaceStore: @unchecked Sendable {
+    /// Bump when a persisted JSON shape changes; `migrateIfNeeded` runs first.
+    static let schemaVersion = 1
     let rootURL: URL
     let filesRootURL: URL
     let recordingsURL: URL
@@ -48,6 +50,7 @@ final class WorkspaceStore: @unchecked Sendable {
         self.decoder = dec
 
         ensureDirectories()
+        ensureSchemaFile()
         seedReadmeIfMissing()
     }
 
@@ -61,6 +64,16 @@ final class WorkspaceStore: @unchecked Sendable {
                 try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             }
         }
+    }
+
+    /// Records the on-disk schema so a future release can migrate instead of
+    /// silently decoding old files with new defaults.
+    private func ensureSchemaFile() {
+        let url = configURL.appendingPathComponent("schema.json")
+        guard !fm.fileExists(atPath: url.path) else { return }
+        let payload: [String: Any] = ["version": Self.schemaVersion]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 
     private func seedReadmeIfMissing() {
@@ -274,9 +287,21 @@ final class WorkspaceStore: @unchecked Sendable {
 
     func loadJSON<T: Decodable>(_ type: T.Type, fileName: String) -> T? {
         queue.sync {
+            ensureSchemaFile()
             let target = configURL.appendingPathComponent(fileName)
             guard let data = try? Data(contentsOf: target) else { return nil }
-            return try? decoder.decode(type, from: data)
+            do {
+                return try decoder.decode(type, from: data)
+            } catch {
+                // Never lose user data when a shape changes: keep a timestamped
+                // copy before the caller falls back to built-in defaults.
+                let backup = configURL.appendingPathComponent("backup", isDirectory: true)
+                try? fm.createDirectory(at: backup, withIntermediateDirectories: true)
+                let stamp = ISO8601DateFormatter().string(from: Date())
+                    .replacingOccurrences(of: ":", with: "-")
+                try? fm.copyItem(at: target, to: backup.appendingPathComponent("\(fileName).\(stamp).bak"))
+                return nil
+            }
         }
     }
 

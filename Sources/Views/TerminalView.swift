@@ -193,7 +193,7 @@ struct TerminalView: View {
             .font(.caption2.monospaced().weight(.semibold))
             .foregroundStyle(tint)
             .padding(.horizontal, 9)
-            .frame(height: 30)
+            .frame(minHeight: 30)
             .background(appearance.surfaceRaised, in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.opacity(0.22), lineWidth: 0.5))
     }

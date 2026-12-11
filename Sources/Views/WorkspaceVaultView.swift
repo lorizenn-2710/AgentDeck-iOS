@@ -229,6 +229,7 @@ struct WorkspaceVaultView: View {
                         ShareLink(item: rec.url) {
                             Image(systemName: "square.and.arrow.up")
                         }
+                        .accessibilityLabel("Chia sẻ bản ghi")
                     }
                 }
         }
@@ -355,6 +356,7 @@ struct WorkspaceVaultView: View {
                                 .foregroundStyle(appearance.info)
                         }
                         .buttonStyle(.borderless)
+                        .accessibilityLabel("Lưu bản ghi vào Ảnh")
                     }
                     .swipeActions {
                         Button("Xóa", role: .destructive) { camera.deleteRecording(rec) }

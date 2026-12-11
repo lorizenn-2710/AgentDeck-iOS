@@ -73,8 +73,12 @@ final class AuthKit: NSObject, ObservableObject, ASWebAuthenticationPresentation
         guard provider.id != "openai" else { return nil }
         guard let stored = loadTokens(for: provider), !stored.accessToken.isEmpty else { return nil }
         if let expires = stored.expiresAt, expires.timeIntervalSinceNow <= 120 {
-            if let refreshed = try? await refresh(provider: provider, stored: stored) {
+            do {
+                let refreshed = try await refresh(provider: provider, stored: stored)
                 return refreshed.accessToken
+            } catch {
+                lastError = "Phiên đăng nhập đã hết hạn và không làm mới được. Hãy đăng nhập lại trong Hệ thống."
+                return nil
             }
         }
         return stored.accessToken
