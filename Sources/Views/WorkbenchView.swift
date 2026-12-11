@@ -58,7 +58,7 @@ struct WorkbenchView: View {
             } label: {
                 toolRow(
                     title: "Kho Gói, PyPI, Skills & AI",
-                    subtitle: "\(container.agents.count) Trợ lý · \(container.plugins.count) JS Plugin · Cài pip/apt",
+                    subtitle: "\(container.agents.count) Trợ lý · \(container.plugins.count) JS Plugin · Cài pip/PyPI thuần Python",
                     icon: "shippingbox.fill",
                     tint: .green,
                     badge: nil
@@ -150,7 +150,7 @@ struct WorkbenchView: View {
                     subtitle: "Tự kiểm tra theo tầng · Xuất ZIP chẩn đoán",
                     icon: "checkmark.shield.fill",
                     tint: diagnostics.errorCount > 0 ? .red : appearance.accent,
-                    badge: diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) LỖI" : "Ổn định"
+                    badge: diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) LỖI" : nil
                 )
             }
         }

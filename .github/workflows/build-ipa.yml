@@ -34,6 +34,7 @@ jobs:
       REQUESTED_BUNDLE_ID: ${{ inputs.bundle_id || 'com.astrix.agentdeck' }}
       REQUESTED_VERSION: ${{ inputs.release_version }}
       BUILD_NUMBER: ${{ github.run_number }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
@@ -100,7 +101,7 @@ jobs:
               "PRODUCT_BUNDLE_IDENTIFIER=$REQUESTED_BUNDLE_ID" \
               "MARKETING_VERSION=$APP_VERSION" \
               "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" \
-              "GOOGLE_OAUTH_CLIENT_SECRET=${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}" \
+              "GOOGLE_OAUTH_CLIENT_SECRET=$GOOGLE_OAUTH_CLIENT_SECRET" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' \
               AD_HOC_CODE_SIGNING_ALLOWED=NO build
             python3 scripts/verify_bundle.py "build/DerivedData/Build/Products/Release-$sdk/AgentDeck.app" "$sdk"
@@ -124,7 +125,7 @@ jobs:
             --version "$APP_VERSION" \
             --bundle-id "$REQUESTED_BUNDLE_ID" \
             --ipa-path build/AgentDeck-iOS-unsigned.ipa \
-            --notes "AgentDeck ${APP_VERSION} (build ${BUILD_NUMBER}) — CPython 3.13, Codex/AGY, Web/Audio Studio, Filza Lab, Blackout Cam." \
+            --notes "AgentDeck ${APP_VERSION} (build ${BUILD_NUMBER}) — AuthKit ChatGPT/Google, crash diagnostics ZIP, tar/gzip in CPython, pkg doctor, agent tool audit trail." \
             --out build/source.json
 
       - uses: actions/upload-artifact@v4
