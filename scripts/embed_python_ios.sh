@@ -23,6 +23,20 @@ for marker in "$stdlib/lib-dynload/"*.fwork; do
   fi
 done
 rsync -a --delete "$xc/lib/python3.13/" "$stdlib/"
+
+# CPython test-only extension modules are shipped by the upstream archive but
+# unused by the app. Remove their markers and any previously generated
+# frameworks so the IPA does not carry test binaries (and stale incremental
+# frameworks cannot survive).
+forbidden_modules=(
+  _testclinic_limited _testmultiphase _xxtestfuzz xxlimited xxlimited_35
+  _testcapi _testbuffer _testinternalcapi _posixsubprocess
+)
+for module in "${forbidden_modules[@]}"; do
+  rm -f -- "$stdlib/lib-dynload/$module.fwork" "$stdlib/lib-dynload/$module.so"
+  rm -rf -- "$frameworks/$module.framework"
+done
+
 arch_list="${ARCHS:?Xcode did not supply ARCHS}"
 read -r -a archs <<< "$arch_list"
 first="${archs[0]:?Missing architecture}"
@@ -38,6 +52,9 @@ originals=("$modules/"*.so)
 for original in "${originals[@]}"; do
   file="${original##*/}"
   module="${file%%.*}"
+  if [[ " ${forbidden_modules[*]} " == *" $module "* ]]; then
+    continue
+  fi
   framework="$frameworks/$module.framework"
   mkdir -p "$framework"
   binary="$framework/$module"
