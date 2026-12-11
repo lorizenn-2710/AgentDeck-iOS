@@ -84,7 +84,7 @@ final class SelfTestRunner: ObservableObject {
         })
 
         results.append(await measureAsync(id: "pip_importable", name: "Trình cài đặt pip nhúng") {
-            let res = await pythonRuntime.runModule("pip", ["--version"], workingDir: workspace.filesRootURL)
+            let res = await pythonRuntime.runModule("pip", args: ["--version"], workingDir: workspace.filesRootURL)
             let ok = res.exitCode == 0 && res.combinedOutput.lowercased().contains("pip")
             return (ok, res.combinedOutput.isEmpty ? "exit=\(res.exitCode)" : String(res.combinedOutput.prefix(200)))
         })
@@ -114,6 +114,27 @@ final class SelfTestRunner: ObservableObject {
             let (data, response) = try await BoundedHTTP.load(URLRequest(url: url, timeoutInterval: 15), limit: 512_000, deadline: 20)
             let ok = (200...399).contains(response.statusCode) && !data.isEmpty
             return (ok, "HTTP \(response.statusCode), \(data.count) byte")
+        })
+
+        results.append(await measureAsync(id: "oauth_loopback", name: "OAuth loopback 127.0.0.1 (PKCE)") {
+            let state = UUID().uuidString
+            let server = LoopbackOAuthServer(path: "/oauth2callback", expectedState: state)
+            do {
+                let port = try await server.start(preferredPort: nil)
+                guard let url = URL(string: "http://127.0.0.1:\(port)/oauth2callback?code=probe-code&state=\(state)") else {
+                    await server.stop()
+                    return (false, "Không dựng được URL callback.")
+                }
+                let (data, response) = try await URLSession.shared.data(from: url)
+                let callback = try await server.waitForCode()
+                await server.stop()
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let ok = status == 200 && callback.contains("code=probe-code") && !data.isEmpty
+                return (ok, ok ? "Nhận callback và mã qua loopback (HTTP 200)." : "HTTP \(status), callback=\(callback)")
+            } catch {
+                await server.stop()
+                return (false, error.localizedDescription)
+            }
         })
 
         results.append(measure(id: "diagnostics_zip", name: "Xuất nhật ký chẩn đoán (.zip)") {

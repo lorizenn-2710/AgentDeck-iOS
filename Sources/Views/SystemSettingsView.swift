@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct SystemSettingsView: View {
     @EnvironmentObject private var container: AppContainer
@@ -30,8 +31,17 @@ struct SystemSettingsView: View {
             .navigationBarTitleDisplayMode(.large)
             .sheet(item: $editingProvider) { provider in
                 ProviderEditSheet(provider: provider, initialAPIKey: apiKeyInput) { updated, newKey in
-                    if updated.kind != .appleFoundation,
-                       !KeychainStore.shared.save(newKey, for: updated.apiKeyKeychainID) { return false }
+                    if updated.kind != .appleFoundation {
+                        let trimmed = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            guard KeychainStore.shared.save(trimmed, for: updated.apiKeyKeychainID) else { return false }
+                        } else if updated.resolvedAuthMode == .apiKey {
+                            // An empty field in API-key mode is an explicit clear.
+                            _ = KeychainStore.shared.delete(updated.apiKeyKeychainID)
+                        }
+                        // OAuth sign-in writes its own token/key; an empty text
+                        // field must not erase it on Save.
+                    }
                     container.updateProvider(updated)
                     return true
                 }
@@ -171,6 +181,9 @@ struct ProviderEditSheet: View {
     @State private var authMode: ProviderAuthMode
     @State private var oauthConfig: OAuthConfig
     @State private var remoteCmd: String
+    @State private var probe: AuthConnectionProbe?
+    @State private var showImporter = false
+    @State private var googleSecret = ""
 
     let onSave: (ProviderConfig, String) -> Bool
 
@@ -223,46 +236,96 @@ struct ProviderEditSheet: View {
                             }
                         }
                     } else if authMode == .oauthPKCE {
-                        Section("Đăng nhập OAuth 2.0 + PKCE") {
-                            TextField("OAuth Client ID", text: $oauthConfig.clientID)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                            TextField("URL cấp phép (Authorize URL)", text: $oauthConfig.authorizeURL)
-                                .font(.caption.monospaced())
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                            TextField("URL đổi mã (Token URL)", text: $oauthConfig.tokenURL)
-                                .font(.caption.monospaced())
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                            TextField("Phạm vi quyền (Scopes)", text: $oauthConfig.scopes)
-                                .font(.caption.monospaced())
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-
-                            Button {
-                                var updated = provider
-                                updated.oauth = oauthConfig
-                                Task {
-                                    do {
-                                        _ = try await authSession.signInOAuth(provider: updated)
-                                        feedback = "Đã đăng nhập thành công qua OAuth 2.0!"
-                                    } catch {
-                                        feedback = error.localizedDescription
+                        Section("Đăng nhập bằng tài khoản") {
+                            if let preset = authSession.preset(for: provider) {
+                                LabeledContent("Luồng", value: preset.displayName)
+                                Text(provider.id == "openai"
+                                     ? "Đăng nhập ChatGPT qua cửa sổ Safari trong app. AgentDeck đổi id_token thành API key dùng cho api.openai.com."
+                                     : "Đăng nhập Google qua cửa sổ Safari trong app. AgentDeck nhận mã qua loopback 127.0.0.1; không cần nhập Client ID.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if !preset.isConfigured {
+                                    Label("Bản build này chưa nhúng client secret cho Google. Dùng API key AI Studio, hoặc lưu secret ở mục Nâng cao bên dưới.", systemImage: "exclamationmark.triangle.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                }
+                                Button {
+                                    signIn(preset: preset)
+                                } label: {
+                                    Label(
+                                        authSession.isAuthenticating ? "Đang đăng nhập…" : "Đăng nhập \(preset.displayName)",
+                                        systemImage: "person.badge.key.fill"
+                                    )
+                                }
+                                .disabled(authSession.isAuthenticating || !preset.isConfigured)
+                                if let status = authSession.lastStatus {
+                                    Text(status)
+                                        .font(.caption2)
+                                        .foregroundStyle(authSession.lastError == nil ? .secondary : .red)
+                                }
+                                if authSession.hasOAuthToken(for: provider) {
+                                    Button("Đăng xuất khỏi \(preset.displayName)", role: .destructive) {
+                                        authSession.clearOAuthTokens(for: provider)
+                                        apiKey = ""
+                                        probe = nil
+                                        feedback = "Đã đăng xuất và xóa token khỏi Keychain."
                                     }
                                 }
-                            } label: {
-                                Label(
-                                    authSession.isAuthenticating ? "Đang đăng nhập…" : "Đăng nhập qua trình duyệt OAuth",
-                                    systemImage: "person.badge.key.fill"
-                                )
+                                Text("Nguồn OAuth: \(preset.source)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("Nhà cung cấp này chưa có luồng đăng nhập dựng sẵn. Hãy dùng API Key hoặc nhập phiên từ PC.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            .disabled(authSession.isAuthenticating)
+                        }
 
-                            if authSession.hasOAuthToken(for: provider) {
-                                Button("Xóa phiên đăng nhập OAuth", role: .destructive) {
-                                    authSession.clearOAuthTokens(for: provider)
-                                    feedback = "Đã xóa token OAuth đã lưu."
+                        Section("Nhập phiên đăng nhập từ máy tính") {
+                            Button {
+                                showImporter = true
+                            } label: {
+                                Label("Chọn auth.json / oauth_creds.json", systemImage: "doc.badge.arrow.up")
+                            }
+                            Text("~/.codex/auth.json hoặc ~/.gemini/oauth_creds.json. Tệp chỉ được đọc cục bộ, token lưu vào Keychain.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if provider.id == "gemini" {
+                            Section("Nâng cao: Google OAuth client secret") {
+                                SecureField("GOCSPX-… (chỉ lưu trong Keychain)", text: $googleSecret)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.never)
+                                Button("Lưu client secret vào Keychain") {
+                                    let saved = KeychainStore.shared.save(
+                                        googleSecret,
+                                        for: "provider.gemini.oauth.clientSecret"
+                                    )
+                                    feedback = saved
+                                        ? "Đã lưu client secret; nút đăng nhập Google sẽ dùng giá trị này."
+                                        : "Không lưu được client secret."
+                                }
+                                Text("Chỉ cần khi bạn muốn dùng luồng đăng nhập Google công khai. Google bắt buộc client_secret cho OAuth client installed-app; dùng API key AI Studio nếu không có.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        Section("Kiểm tra kết nối") {
+                            Button {
+                                testConnection()
+                            } label: {
+                                Label(probe == nil ? "Kiểm tra kết nối" : "Kiểm tra lại", systemImage: "antenna.radiowaves.left.and.right")
+                            }
+                            if let probe {
+                                Text(probe.message)
+                                    .font(.caption)
+                                    .foregroundStyle(probe.succeeded ? .green : .red)
+                                if !probe.models.isEmpty {
+                                    Text(probe.models.prefix(6).joined(separator: " · "))
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -276,6 +339,14 @@ struct ProviderEditSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
+            }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first { importCredentials(url) }
+                case .failure(let error):
+                    feedback = error.localizedDescription
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -297,6 +368,68 @@ struct ProviderEditSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    private func signIn(preset: OAuthPreset) {
+        Task {
+            var copy = provider
+            copy.authMode = .oauthPKCE
+            do {
+                let tokens = try await authSession.signIn(provider: copy)
+                if provider.id == "openai" {
+                    // ChatGPT login yields an sk- API key; api.openai.com uses
+                    // that key, not the OAuth access token.
+                    authMode = .apiKey
+                    apiKey = KeychainStore.shared.load(provider.apiKeyKeychainID)
+                }
+                var updated = provider
+                updated.authMode = authMode
+                updated.oauth = oauthConfig
+                updated.remoteCommandName = remoteCmd
+                _ = onSave(updated, apiKey)
+                probe = AuthConnectionProbe(succeeded: true, message: "Đăng nhập xong.", models: [])
+                feedback = tokens.apiKey == nil
+                    ? "Đăng nhập \(preset.displayName) thành công."
+                    : "Đăng nhập ChatGPT thành công; đã lưu API key vào Keychain."
+            } catch {
+                probe = nil
+                feedback = error.localizedDescription
+            }
+        }
+    }
+
+    private func testConnection() {
+        Task {
+            var copy = provider
+            copy.authMode = authMode
+            probe = await authSession.testConnection(provider: copy)
+        }
+    }
+
+    private func importCredentials(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            guard data.count <= 1_000_000 else {
+                feedback = "Tệp JSON vượt quá 1 MB."
+                return
+            }
+            Task {
+                do {
+                    let message = try await authSession.importCredentialJSON(data, provider: provider)
+                    if provider.id == "openai" {
+                        authMode = .apiKey
+                        apiKey = KeychainStore.shared.load(provider.apiKeyKeychainID)
+                    }
+                    feedback = message
+                } catch {
+                    feedback = error.localizedDescription
+                }
+            }
+        } catch {
+            feedback = error.localizedDescription
         }
     }
 }

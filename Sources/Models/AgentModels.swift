@@ -108,6 +108,54 @@ struct ProviderConfig: Codable, Identifiable, Equatable {
             remoteCommandName: nil
         ),
         ProviderConfig(
+            id: "deepseek",
+            name: "DeepSeek",
+            kind: .openAICompatible,
+            baseURL: "https://api.deepseek.com/v1",
+            defaultModel: "deepseek-chat",
+            apiKeyKeychainID: "provider.deepseek.key",
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
+        ),
+        ProviderConfig(
+            id: "groq",
+            name: "Groq",
+            kind: .openAICompatible,
+            baseURL: "https://api.groq.com/openai/v1",
+            defaultModel: "llama-3.3-70b-versatile",
+            apiKeyKeychainID: "provider.groq.key",
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
+        ),
+        ProviderConfig(
+            id: "xai",
+            name: "xAI (Grok)",
+            kind: .openAICompatible,
+            baseURL: "https://api.x.ai/v1",
+            defaultModel: "grok-3",
+            apiKeyKeychainID: "provider.xai.key",
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
+        ),
+        ProviderConfig(
+            id: "mistral",
+            name: "Mistral AI",
+            kind: .openAICompatible,
+            baseURL: "https://api.mistral.ai/v1",
+            defaultModel: "mistral-large-latest",
+            apiKeyKeychainID: "provider.mistral.key",
+            extraHeaders: [:],
+            authMode: .apiKey,
+            oauth: nil,
+            remoteCommandName: nil
+        ),
+        ProviderConfig(
             id: "ollama_lan",
             name: "Ollama / Local LAN",
             kind: .openAICompatible,
