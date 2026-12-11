@@ -47,20 +47,25 @@ Bắt đầu v0.4.0 đúng quy trình prompt: kiểm định có bằng chứng 
 - Đã làm: bỏ ép tối + light mode; iPad `.sidebarAdaptable`; banner mất mạng; `DeckSurface` dùng thật;
   retry 5xx/`Retry-After` HTTP-date/không replay stream; map lỗi provider; refresh OAuth báo hết hạn;
   onboarding 3 bước; redaction; backup JSON hỏng + `Config/schema.json`.
-- **Chưa xác nhận:** CI build iOS vẫn đang xử lý (run 6/7); chưa có IPA xanh, chưa có ảnh, chưa chạy iPhone.
+- **Đã xác nhận build:** run `48826000798` (commit `0ab7bf8`) success; run release `48826038423`
+  success (`build` + `release` job). IPA `AgentDeck-iOS-unsigned.ipa` **30.510.849 byte**,
+  SHA-256 `bf00e30152b970fc88e17a218d4bf7591ad0a39ce13ff294eaf263de23daf228`, build 46,
+  `CFBundleShortVersionString 0.3.0`, `MinimumOSVersion 18.0`, không `UIUserInterfaceStyle`,
+  frameworks ios_system/files/shell/tar/text/awk/curl_ios/libssh2/openssl + Python, binary arm64,
+  không `_CodeSignature`/mobileprovision. Release `v0.3.0` không draft/prerelease.
+- **Chưa xác nhận:** chưa cài/chạy trên iPhone; chưa có ảnh chụp/snapshot; chưa test OAuth/stream thật.
 
 ## Việc tiếp theo (theo thứ tự)
-1. Push `main`; chạy `gh workflow run build-linux-images.yml` để có release `linux-images-v1` + manifest
-   tuyệt đối; sau đó `build-ipa.yml` cho 0.3.0 và gỡ P0.
-2. Workstream A: bỏ `preferredColorScheme`/plist Dark, thêm theme semantic + Light, iPad
-   `sidebarAdaptable`/multi-scene, Dynamic Type, accessibility label.
-3. Workstream C: `NetworkClient` (15 s/60 s idle), retry đúng luật + `Retry-After` HTTP-date,
-   map lỗi provider, `NWPathMonitor`, refresh OAuth có trạng thái, background session + thông báo.
-4. Workstream B/D: onboarding, 4 trạng thái, chat/terminal gaps, sửa nhãn phím âm lượng,
-   test từng lệnh `help`.
-5. F/G: schema + migration + backup/wipe, redaction, String Catalog + CI gate.
-6. T: snapshot/XCUITest/URLProtocol, iOS 18/26 simulator, `docs/QA-CHECKLIST.md`.
-7. Đổi `MARKETING_VERSION` 0.4.0 và bỏ assert `"0.3.0"` trong `scripts/verify_static.py:36`.
+1. ~~Gỡ P0 và phát hành v0.3.0~~ — **xong**: image release + IPA release `v0.3.0` (SHA ở trên).
+2. A còn mở: `MultipleScenes`/đa cửa sổ, rà Light mode trên thiết bị, rollout Dynamic Type cho các
+   font cố định còn lại; snapshot để chứng minh.
+3. C còn mở: gom về một `NetworkClient`, Local Network bị từ chối → hướng dẫn Cài đặt, SSH/keepalive,
+   thông báo cục bộ khi Agent xong, `handleEventsForBackgroundURLSession`.
+4. B/D còn mở: đủ 4 trạng thái cho 9 màn, Tạo lại/Sửa/Chia sẻ tin nhắn, nhiều tab terminal + pinch,
+   test từng lệnh `help`, `git clone` (hoặc giữ từ chối có ghi rõ).
+5. F/G còn mở: migration test có fixture, UI Sao lưu/Khôi phục/Xóa toàn bộ, String Catalog đầy đủ.
+6. T: snapshot/XCUITest/URLProtocol, chạy simulator iOS 18/26; `QA-CHECKLIST.md` đã có (40 bước).
+7. Sau khi hết P1: đổi `MARKETING_VERSION` 0.4.0 và bỏ assert `"0.3.0"` trong `scripts/verify_static.py`.
 
 ## Giới hạn
 Không có macOS/Xcode/simulator/iPhone trong phiên. Mọi mục trong audit ghi “chưa chạy” không phải “đạt”.

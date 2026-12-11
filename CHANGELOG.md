@@ -28,6 +28,19 @@
 - `apt`/`apt-get` không còn giả làm pip; gói Python thuần vẫn dùng `pkg install`.
 - Thông báo thiếu môi trường nêu đúng đường dẫn tạo môi trường, không báo “thành công” giả.
 
+### Giao diện, mạng & dữ liệu (đưa vào bản phát hành)
+
+- Bỏ ép giao diện tối; Light mode dùng màu semantic của hệ thống, Dark giữ 5 bảng màu OLED.
+  `DeckSurface` (Liquid Glass trên iOS 26, material trên iOS 18) áp cho ô soạn tin nhắn.
+- Onboarding 3 bước; `.sidebarAdaptable` cho iPad; nhãn VoiceOver cho nút icon; banner “Mất kết nối”
+  theo `NWPathMonitor`.
+- Việt hóa toàn bộ chuỗi UI còn lại (`check_strings.py --strict` = 0) và chặn hồi quy trong CI.
+- Stream: không tự gửi lại khi đã có chữ; retry 500/504; đọc `Retry-After` dạng HTTP-date; map
+  `error.code/type/status` sang tiếng Việt; refresh OAuth thất bại báo “đăng nhập lại”.
+- `SecretRedactor` lọc `sk-`, `AIza`, `GOCSPX`, `Bearer`, `api_key` trước khi ghi audit/ZIP chẩn đoán.
+- `Config/schema.json` + sao lưu JSON hỏng trước khi rơi về mặc định.
+- Màn Môi trường Linux tự tải danh mục image khi mở; CI build simulator arm64 và tải `lld` cho VDSO.
+
 ### Đã kiểm tra / chưa kiểm chứng
 
 - Đã kiểm tra trên CI Linux: build iSH CLI, boot image, `apk add jq`, `gcc hello.c`, `python3 sqlite3`,
