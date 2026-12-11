@@ -28,7 +28,7 @@ enum CapabilityCatalog {
         CapabilityItem(
             id: "builtins",
             name: "Terminal builtins",
-            detail: "ls, cat, head/tail, grep, sed, cut, sort, uniq, diff, find, cp/mv/rm, zip/unzip, curl, chmod-style workspace ops; lệnh không có trong danh sách sẽ báo rõ.",
+            detail: "ls, cat, head/tail, grep, sed, cut, sort, uniq, diff, find, cp/mv/rm, zip/unzip, tar/gzip, curl. Lệnh ngoài danh sách báo rõ; chmod/sudo không tồn tại trong sandbox iOS.",
             state: .verified
         ),
         CapabilityItem(

@@ -898,7 +898,7 @@ final class TermuxShellEngine: ObservableObject {
             let freeGB = Double(ws.availableDiskBytes()) / 1_073_741_824.0
             let pyStatus = container.pythonRuntime.isCompiledIn ? container.pythonRuntime.versionString : "Not linked (build via GitHub Actions)"
             return ("""
-            AgentDeck Version: 3.0.0 (Termux-Style iOS 27 Dev Environment)
+            AgentDeck Version: \(DiagnosticsStore.appVersionLabel()) (Terminal + CPython workspace)
             OS: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion) (\(UIDevice.current.model))
             Python Runtime: \(pyStatus)
             pip Packages: \(container.pythonRuntime.pipList().count) installed

@@ -88,7 +88,7 @@ def tar_command(args):
                 # relative; drop them instead of creating a link.
                 continue
             members.append(member)
-        bundle.extractall(root, members=members)
+        bundle.extractall(root, members=members, filter='data')
         if verbose:
             for member in members:
                 print(member.name)
