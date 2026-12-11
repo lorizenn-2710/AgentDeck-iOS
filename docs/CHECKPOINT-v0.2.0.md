@@ -9,7 +9,7 @@ tính năng hiển thị phải chạy thật hoặc bị khóa/ghi rõ “Cần
 - Commit chính: `b229f08` (chẩn đoán/crash), `304e7b9` (AuthKit), `5ac3bc2` (pkg doctor), `abad999`
   (tar/gzip), `57894d1` (port 1457), `2476564` (audit tool), `b9a3c92` (capability matrix/verifier),
   `25aa8d6` (tách AuthKit), `bedf54c` (sys.path), `f10d4d8` (bỏ badge giả), `6a7e4e4` (loại module test).
-- Phiên bản: `0.2.0`, build `27`.
+- Phiên bản: `0.2.0`; `CURRENT_PROJECT_VERSION` do CI cấp từ run number.
 
 ## Bằng chứng đã xác minh
 - OAuth OpenAI: `openai/codex@a68d0012f4` — `codex-rs/login/src/auth/manager.rs` (client

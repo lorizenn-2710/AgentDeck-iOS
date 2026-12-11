@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — build 27
+## 0.2.0
 
 ### Sửa lỗi gốc
 
