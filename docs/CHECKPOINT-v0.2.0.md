@@ -34,9 +34,22 @@ tính năng hiển thị phải chạy thật hoặc bị khóa/ghi rõ “Cần
 - `git clone` từ mạng (git hiện là snapshot `.agentgit`).
 - Anthropic Messages adapter (chưa thêm provider Anthropic).
 
+## Phát hành
+- GitHub Release `v0.2.0` (không draft, không prerelease), tạo bởi run `48765998104`
+  (`workflow_dispatch`, build + release đều success).
+- `AgentDeck-iOS-unsigned.ipa`: 26.404.937 byte, arm64, không mobileprovision/`_CodeSignature`.
+- SHA-256: `ccc02a157446638faaaf5d9ce3de789decf9e337cb32382b9c097b3314d7f303` (tải lại và `sha256sum -c` OK).
+- `Info.plist`: `0.2.0`, build `36`, `CFBundleDevelopmentRegion=vi`, không ATS arbitrary.
+- `AgentDeckGoogleClientSecret` trong IPA là chuỗi rỗng ⇒ nút đăng nhập Google bị khóa trong bản này; thêm
+  repo secret rồi build lại, hoặc dán secret vào Keychain trong app.
+- `python-stdlib/test/` (≈30,8 MB chưa nén) vẫn còn trong IPA; các extension test bị cấm đã bị loại.
+  Đây là chỗ giảm dung lượng tiếp theo, không ảnh hưởng chức năng.
+
 ## Việc tiếp theo
-1. Theo dõi CI cho commit `6a7e4e4`; sửa lỗi biên dịch nếu có.
-2. Dispatch release `v0.2.0` và tải IPA, đối chiếu SHA-256.
-3. Chạy checklist trên iPhone: Terminal (tar/gzip, pipe), `pkg doctor`, `apt install cowsay`,
+1. Cài IPA đã tải từ Release trên iPhone (SideStore/AltStore/Feather) — phần chưa kiểm chứng duy nhất còn lại.
+2. Chạy checklist: Terminal (tar/gzip, pipe), `pkg doctor`, `apt install cowsay`,
    ChatGPT login, API key + Kiểm tra kết nối, Agent tạo/chạy `hello.py`, xuất ZIP chẩn đoán.
-4. Ghi lại log/crash thật vào `Diagnostics` trước khi tuyên bố bất kỳ mục nào đã chạy trên thiết bị.
+3. Nếu Google login cần thiết: thêm repo secret `GOOGLE_OAUTH_CLIENT_SECRET` (lấy từ OAuth client
+   installed-app mà bạn có quyền dùng) hoặc dán secret trong app, rồi build/đăng nhập lại.
+4. Ghi log/crash thật vào `Diagnostics` trước khi tuyên bố bất kỳ mục nào đã chạy trên thiết bị.
+5. Sau khi có phản hồi thiết bị: sửa theo lỗi thật, cân nhắc giảm IPA bằng cách bỏ `python-stdlib/test`.
