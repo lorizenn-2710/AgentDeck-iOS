@@ -3,6 +3,7 @@
 #import <execinfo.h>
 #import <fcntl.h>
 #import <signal.h>
+#include <stdbool.h>
 #import <stdatomic.h>
 #import <stdint.h>
 #import <stdio.h>
