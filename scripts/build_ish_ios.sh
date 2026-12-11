@@ -13,7 +13,7 @@ BUILD="$ROOT/Vendor/ish/build-$SDK-$ARCH"
 [[ -d "$SRC" ]] || { echo "Chạy scripts/fetch_ish.sh trước." >&2; exit 1; }
 
 case "$SDK" in
-  iphoneos) MIN="18.0"; TARGET_FLAGS="" ;;
+  iphoneos) MIN="18.0"; TARGET_FLAGS="-miphoneos-version-min=$MIN" ;;
   iphonesimulator) MIN="18.0"; TARGET_FLAGS="-mios-simulator-version-min=$MIN" ;;
   *) echo "SDK không hợp lệ: $SDK" >&2; exit 2 ;;
 esac
@@ -25,11 +25,11 @@ mkdir -p "$BUILD" "$OUT"
 
 cat >"$CC_WRAPPER" <<EOF
 #!/bin/sh
-exec xcrun --sdk "$SDK" clang -arch "$ARCH" -isysroot "$SDKPATH" $TARGET_FLAGS "\\$@"
+exec xcrun --sdk "$SDK" clang -arch "$ARCH" -isysroot "$SDKPATH" $TARGET_FLAGS "\$@"
 EOF
 cat >"$AR_WRAPPER" <<EOF
 #!/bin/sh
-exec xcrun --sdk "$SDK" ar "\\$@"
+exec xcrun --sdk "$SDK" ar "\$@"
 EOF
 chmod +x "$CC_WRAPPER" "$AR_WRAPPER"
 
