@@ -240,7 +240,7 @@ final class TermuxShellEngine: ObservableObject {
     private static let commands = ["help", "clear", "codex", "agy", "gemini", "agent", "python3", "python", "pip", "pip3",
         "apt", "apt-get", "pkg", "edit", "nano", "vi", "browse", "search",
         "git", "node", "js", "web", "web-pkg", "rec", "inspect", "cam", "curl", "remote", "pwd", "cd", "ls", "tree", "mkdir", "touch", "cat",
-        "head", "tail", "wc", "grep", "sort", "uniq", "sed", "tr", "cut", "diff", "zip", "unzip", "find", "echo",
+        "head", "tail", "wc", "grep", "sort", "uniq", "sed", "tr", "cut", "diff", "zip", "unzip", "tar", "gzip", "gunzip", "find", "echo",
         "cp", "mv", "rm", "env", "export", "unset", "alias", "which", "history", "whoami", "uname", "date",
         "df", "sysinfo", "sha256", "base64", "json"]
 
@@ -734,6 +734,13 @@ final class TermuxShellEngine: ObservableObject {
             }
             if t1 == t2 { return ("(files identical)", true) }
             return (LocalGitService.simpleUnifiedDiff(oldName: args[0], newName: args[1], oldText: t1, newText: t2), true)
+
+        case "tar", "gzip", "gunzip":
+            let cwdURL = (try? ws.resolveWorkspacePath(commandDirectory)) ?? ws.filesRootURL
+            if let result = await container.pythonRuntime.runShellTool(command, args: args, workingDir: cwdURL) {
+                return pythonOutput(result)
+            }
+            return ("\(command): thiếu thành phần Python của app (agentdeck_shell.py).", false)
 
         case "zip":
             guard args.count >= 2 else { return ("usage: zip <archive.zip> <file_or_dir>", false) }
@@ -1338,6 +1345,10 @@ final class TermuxShellEngine: ObservableObject {
         case "update":
             let scriptsCount = container.pythonRuntime.consoleScripts().count
             return ("Kho gói sẵn sàng: \(Self.builtInCatalog.count) gói cài nhanh + toàn bộ PyPI thuần Python (wheel any). Lệnh CLI hiện có: \(scriptsCount).", true)
+
+        case "doctor":
+            let res = await container.pythonRuntime.packageDoctor()
+            return pythonOutput(res)
 
         case "list":
             let py = container.pythonRuntime.pipList().map { "[pip] \($0.name)==\($0.version)" }
