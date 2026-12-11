@@ -80,6 +80,14 @@ final class AuthKit: NSObject, ObservableObject, ASWebAuthenticationPresentation
         return stored.accessToken
     }
 
+    /// Forces a token refresh even when the stored expiry looks valid. Used
+    /// after a 401 so a revoked/rotated token can recover without re-login.
+    func forceRefresh(for provider: ProviderConfig) async -> String? {
+        guard let stored = loadTokens(for: provider) else { return nil }
+        guard let refreshed = try? await refresh(provider: provider, stored: stored) else { return nil }
+        return refreshed.apiKey ?? refreshed.accessToken
+    }
+
     // MARK: Sign in
 
     func signIn(provider: ProviderConfig) async throws -> StoredOAuthTokens {

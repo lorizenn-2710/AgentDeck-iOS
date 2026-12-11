@@ -13,12 +13,20 @@ enum AgentStreamError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidResponse: return "Provider response could not be decoded."
-        case .http(let status, _): return "Provider returned HTTP \(status)."
-        case .interruptedStream: return "Provider stream ended before the model finished."
-        case .providerStopped(let reason): return "Provider stopped generation (\(reason))."
-        case .contextLimit: return "This turn exceeds the context budget. Shorten the prompt, tool arguments, or attachments."
-        case .invalidCheckpoint: return "The saved turn has inconsistent tool responses. Discard it to start a new turn."
+        case .invalidResponse: return "Không đọc được phản hồi của nhà cung cấp (sai định dạng SSE/JSON)."
+        case .http(let status, _):
+            switch status {
+            case 401: return "Khóa hoặc token bị từ chối (401). Kiểm tra API key hay đăng nhập lại trong Hệ thống."
+            case 403: return "Nhà cung cấp chặn quyền truy cập (403): có thể do vùng, quota hoặc model không được phép."
+            case 404: return "Không thấy endpoint hoặc model (404). Kiểm tra Base URL và tên model."
+            case 429: return "Bị giới hạn tần suất (429). Đợi một lúc rồi thử lại."
+            case 500...599: return "Máy chủ nhà cung cấp lỗi (\(status)). Thử lại sau."
+            default: return "Nhà cung cấp trả về HTTP \(status)."
+            }
+        case .interruptedStream: return "Luồng phản hồi kết thúc trước khi model hoàn tất; hãy Resume."
+        case .providerStopped(let reason): return "Nhà cung cấp dừng sinh nội dung (\(reason))."
+        case .contextLimit: return "Lượt này vượt ngân sách ngữ cảnh. Rút ngắn prompt, tham số tool hoặc bớt ảnh."
+        case .invalidCheckpoint: return "Checkpoint của lượt trước không nhất quán. Hãy bỏ checkpoint và bắt đầu lượt mới."
         }
     }
 }

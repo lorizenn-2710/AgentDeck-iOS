@@ -172,7 +172,7 @@ final class AgentRuntime {
                     let payload = try JSONSerialization.data(withJSONObject: body)
                     guard payload.count <= 18_000_000 else { throw AgentStreamError.contextLimit }
                     request.httpBody = payload
-                    let turn = try await stream(request, gemini: gemini, onStream: onStream)
+                    let turn = try await stream(request, provider: provider, gemini: gemini, onStream: onStream)
                     let frame = try turn.message(gemini: gemini)
                     let calls = try AgentStreamingTurn.calls(in: frame, gemini: gemini)
                     if calls.isEmpty {
@@ -338,13 +338,32 @@ final class AgentRuntime {
         gemini ? ["role": "model", "parts": [["text": text.isEmpty ? " " : text]]] : ["role": "assistant", "content": text]
     }
 
-    private func stream(_ request: URLRequest, gemini: Bool, onStream: (String) -> Void) async throws -> AgentStreamingTurn {
+    private func stream(
+        _ request: URLRequest, provider: ProviderConfig, gemini: Bool,
+        onStream: (String) -> Void
+    ) async throws -> AgentStreamingTurn {
         for attempt in 0...3 {
             try Task.checkCancellation()
             onStream("")
             do {
                 return try await readStream(request, gemini: gemini, onStream: onStream)
             } catch {
+                // A revoked/rotated OAuth token may still look unexpired. Refresh
+                // once and retry the same request with the new bearer.
+                if case AgentStreamError.http(401, _) = error, attempt == 0,
+                   let fresh = await authSession?.forceRefresh(for: provider), !fresh.isEmpty {
+                    if provider.id == "openai" {
+                        _ = KeychainStore.shared.save(fresh, for: provider.apiKeyKeychainID)
+                    }
+                    var retried = request
+                    retried.setValue("Bearer \(fresh)", forHTTPHeaderField: "Authorization")
+                    retried.setValue(nil, forHTTPHeaderField: "x-goog-api-key")
+                    do {
+                        return try await readStream(retried, gemini: gemini, onStream: onStream)
+                    } catch {
+                        throw error
+                    }
+                }
                 let delay: TimeInterval?
                 switch error {
                 case AgentStreamError.http(let code, let retry) where [429, 502, 503].contains(code):

@@ -27,7 +27,7 @@ enum CapabilityCatalog {
     static let items: [CapabilityItem] = [
         CapabilityItem(
             id: "builtins",
-            name: "Terminal builtins",
+            name: "Lệnh Terminal",
             detail: "ls, cat, head/tail, grep, sed, cut, sort, uniq, diff, find, cp/mv/rm, zip/unzip, tar/gzip, curl. Lệnh ngoài danh sách báo rõ; chmod/sudo không tồn tại trong sandbox iOS.",
             state: .verified
         ),
@@ -81,7 +81,7 @@ enum CapabilityCatalog {
         ),
         CapabilityItem(
             id: "agent",
-            name: "Agent gọi tool",
+            name: "Agent gọi công cụ",
             detail: "Vòng function-calling OpenAI/Gemini, phê duyệt, timeout, checkpoint resume, nén ngữ cảnh. Mỗi lần gọi tool được ghi vào Chẩn đoán.",
             state: .devicePending
         ),
