@@ -2,19 +2,36 @@
 
 AgentDeck là ứng dụng SwiftUI cho iPhone và iPad. Ứng dụng tích hợp CPython 3.13, JavaScriptCore, terminal trong Workspace, OpenAI Chat Completions và Gemini REST. Deployment target là iOS 18. Liquid Glass dùng API hệ thống từ iOS 26.
 
-## v0.2.0 — trạng thái thật
+## v0.3.0 — môi trường Linux lai (native + giả lập)
+
+Một terminal, một parser; mỗi lệnh tự chọn nơi chạy:
+
+1. Builtin/runtime đã ký trong IPA → **native**.
+2. `ios_system` + framework lệnh trong IPA → **native**.
+3. Lệnh cài trong môi trường Linux (Alpine/Debian i386 qua iSH) → **giả lập**.
+4. SSH/PC Bridge → **remote** (tùy chọn).
+
+`apt`/`apt-get` trong Terminal thao tác trên môi trường Linux mặc định (shim `apk`), cài xong gõ thẳng
+tên lệnh. `which -a` in mọi nơi có lệnh kèm nhãn `[native]`, `[giả lập]`, `[remote]`. Ép bằng
+`native <lệnh>` hoặc `emu <lệnh>`; ưu tiên lưu ở `~/.agentdeck/route.json`.
 
 Mỗi mục dưới đây tách rõ **đã kiểm tra** và **chưa kiểm chứng trên iPhone**. Trong app, Hệ thống → **Trạng thái tính năng** hiển thị cùng danh sách này.
 
 | Tính năng | Trạng thái |
 |---|---|
+| iSH CLI + Alpine image: `apk`, `jq`, `gcc`, Python SQLite, `git clone` | **Đã kiểm tra trên CI Linux** (xem `docs/BENCH-LINUX.md`) |
+| Cầu nối iSH trong tiến trình: boot, PTY, input/output, `/workspace` | **Đã kiểm tra trên CI Linux** bằng chính `Sources/Bridge/IshBridge.c` |
+| Image `alpine-i386-base` (4,9 MiB) / `alpine-i386-dev` (136 MiB) + SHA-256 | Đã tạo và boot lại trên CI Linux |
+| ios_system native (`ls`, `grep`, `tar`, `curl`, `ssh`…) | Build CI macOS; **chưa kiểm chứng trên iPhone** |
+| iSH arm64 trong app, Môi trường Linux UI, apt→apk, route.json | Build CI macOS; **chưa kiểm chứng trên iPhone** |
 | Bắt crash (signal + MetricKit), xuất ZIP chẩn đoán | Đã kiểm tra tĩnh/CI |
 | `tar`/`gzip`/`gunzip` qua CPython, chặn path escape | Đã kiểm tra tĩnh/CI |
 | ChatGPT login (OAuth Codex + loopback 1455 → API key) | Chưa kiểm chứng thiết bị |
 | Google login | Cần `GOOGLE_OAUTH_CLIENT_SECRET`; Google bắt buộc secret cho installed-app |
 | API key OpenAI/Gemini/OpenRouter/DeepSeek/Groq/xAI/Mistral/Ollama + Kiểm tra kết nối | Chưa kiểm chứng thiết bị |
 | Python 3.13 SSL/SQLite, pip wheel thuần Python | Chưa kiểm chứng thiết bị |
-| apt Debian, gcc, ffmpeg, docker | **Không thể trên iOS** — dùng SSH/PC Bridge |
+| apt/gcc/ffmpeg trong môi trường Linux giả lập | Có engine + image; chưa xác nhận trên iPhone |
+| apt Debian native, docker | **Không thể trên iOS** — dùng môi trường giả lập hoặc SSH/PC Bridge |
 | SSH native | Chưa có trong bản này — dùng Remote Bridge HTTPS |
 | `git clone` từ mạng | Không có; `git` chỉ là snapshot cục bộ trong `.agentgit` |
 
@@ -52,15 +69,31 @@ Pip hỗ trợ wheel thuần Python từ PyPI, ràng buộc phiên bản, marker
 Trên macOS dùng Xcode 26 hoặc 27 và XcodeGen.
 
 ```bash
-brew install xcodegen
+brew install xcodegen meson ninja llvm
+export PATH="$(brew --prefix llvm)/bin:$PATH"
 bash scripts/fetch_python_ios.sh
+bash scripts/fetch_ios_system.sh
+bash scripts/fetch_ish.sh
 bash scripts/verify_static.sh
 xcodegen generate
+
+# Build iSH cho từng SDK trước khi build app (CI làm tự động):
+bash scripts/build_ish_ios.sh iphoneos arm64
+bash scripts/build_ish_ios.sh iphonesimulator arm64
+
+# Nếu bỏ qua bước build iSH, app vẫn biên dịch nhưng engine giả lập trả lời
+# “chưa có trong bản build” thay vì giả vờ chạy.
 ```
 
 Khi thư mục dự án là gốc repository GitHub, `.github/workflows/build-ipa.yml` build device và simulator trên `macos-latest` và `xcode-27`. Mỗi job đóng gói `AgentDeck-iOS-unsigned.ipa` và `.sha256`. Để cài lên iPhone, ký app và mọi framework nhúng với cùng team và provisioning profile phù hợp cho app.
 
 Xem [AUDIT.md](AUDIT.md) để biết kết quả kiểm chứng và các bước cần chạy trên thiết bị.
+Thiết kế lai chi tiết: [docs/HYBRID-DESIGN.md](docs/HYBRID-DESIGN.md). Số đo CI:
+[docs/BENCH-LINUX.md](docs/BENCH-LINUX.md).
+
+Image Linux **không nằm trong IPA**: vào Công cụ → Môi trường Linux → Tạo môi trường để tải
+`alpine-i386-base` hoặc `alpine-i386-dev` từ GitHub Release `linux-images-v1` (workflow
+`build-linux-images.yml` tạo và đăng kèm SHA-256).
 
 ## Remote Host
 

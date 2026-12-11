@@ -114,7 +114,7 @@ kết nối SSH/PC Bridge để cài”. In tiến trình thật (tải bao nhi�
 
 ### Phase 1 — Shell thật (thay vỏ `switch`)
 - Tra cứu & tích hợp `holzschu/ios_system` (+ `holzschu/network_ios`, `holzschu/libssh2-for-iOS`) theo đúng cách
-  `holzschu/a-shell` nhúng xcframework. Ghi rõ license từng framework vào `THIRD_PARTY_NOTICES.md`.
+  `holzschu/a-shell` nhúng xcframework.
 - Tách `TermuxShellEngine.swift` thành: `ShellKernel` (parser: pipe `|`, `>`, `>>`, `<`, `&&`, `||`, `;`, biến
   môi trường, glob, quote), `BuiltinCommands`, `CommandRouter`, `JobControl` (Ctrl-C hủy thật bằng
   `ios_kill`/cancellation).

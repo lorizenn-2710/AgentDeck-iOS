@@ -1,16 +1,16 @@
-# PROMPT 2 — KIỂM ĐỊNH & HOÀN THIỆN AgentDeck-iOS → v0.3.0
-(Chỉ dùng SAU KHI prompt `docs/PROMPT-UPDATE-v0.2.0.md` đã xong và v0.2.0 đã phát hành.)
+# PROMPT 2 — KIỂM ĐỊNH & HOÀN THIỆN AgentDeck-iOS → v0.4.0
+(Chỉ dùng SAU KHI `docs/PROMPT-UPDATE-v0.2.0.md` (v0.2.0) và `docs/PROMPT-LINUX-ENV-v0.3.0.md` (v0.3.0) đã xong; audit cả môi trường Linux.)
 
 ## 0. Vai trò & mục tiêu
 Bạn là kỹ sư QA + iOS chính của AgentDeck-iOS (`/home/phuc/Bản tải về/ipa_crack/AgentDeck-iOS`,
 repo `lorizenn-2710/AgentDeck-iOS`). v0.2.0 đã thêm shell thật, gói, SSH, AuthKit, Agent loop. Người dùng đánh
 giá: giao diện, độ tương thích, chức năng và kết nối **gần như chỗ nào cũng chưa ổn**.
 
-Mục tiêu v0.3.0: **kiểm định có bằng chứng → sửa theo mức ưu tiên → chứng minh bằng ảnh chụp + test tự động**.
+Mục tiêu v0.4.0: **kiểm định có bằng chứng → sửa theo mức ưu tiên → chứng minh bằng ảnh chụp + test tự động**.
 Không thêm tính năng mới lớn cho tới khi hết lỗi P0/P1.
 
 Quy trình bắt buộc: (1) đọc báo cáo phase cuối của v0.2.0 + `git log` → (2) Audit, viết
-`docs/AUDIT-v0.3.0.md` → (3) sửa theo Workstream A–G, P0 trước → (4) chứng minh bằng CI (test + ảnh) →
+`docs/AUDIT-v0.4.0.md` → (3) sửa theo Workstream A–G, P0 trước → (4) chứng minh bằng CI (test + ảnh) →
 (5) viết `docs/QA-CHECKLIST.md` cho người dùng test trên iPhone → (6) phát hành.
 
 ## 1. Sự thật đã xác minh (2026-12-11, trước v0.2.0 — kiểm lại nếu file đã đổi)
@@ -34,7 +34,7 @@ Quy trình bắt buộc: (1) đọc báo cáo phase cuối của v0.2.0 + `git l
 4. Không ép màu nền/tint tùy biến lên thanh điều hướng, tab bar, sheet; dùng thành phần hệ thống để iOS 26 tự áp
    Liquid Glass, iOS 18 tự dùng material cũ.
 
-## 3. Audit (bước đầu tiên, xuất `docs/AUDIT-v0.3.0.md`)
+## 3. Audit (bước đầu tiên, xuất `docs/AUDIT-v0.4.0.md`)
 - **Bảng kiểm kê tính năng**: mọi tab → màn hình → nút/lệnh → trạng thái `Chạy thật` / `Cần SSH-PC` / `Hỏng` /
   `Giả` → hành động (`Sửa` / `Ẩn` / `Xóa`). Đánh giá giữ hay ẩn các màn ít giá trị: `BlackoutCameraView`,
   `AudioStudioView`, `NetCryptoLabView`, `VisionOCRView`, `WebStudioView`, `CommandPaletteView`.
@@ -142,10 +142,10 @@ Quy trình bắt buộc: (1) đọc báo cáo phase cuối của v0.2.0 + `git l
 - Mọi lỗi người dùng gửi về → thêm vào Audit với mức ưu tiên → sửa → thêm test hồi quy.
 
 ## 7. Phát hành & báo cáo
-- Mỗi workstream ≥ 1 commit, CI xanh (build + test + snapshot). Phát hành `v0.3.0` khi: 0 lỗi P0, 0 lỗi P1 mở,
+- Mỗi workstream ≥ 1 commit, CI xanh (build + test + snapshot). Phát hành `v0.4.0` khi: 0 lỗi P0, 0 lỗi P1 mở,
   8/8 XCUITest đạt, ảnh snapshot đã được xem.
 ```bash
-gh workflow run build-ipa.yml --repo lorizenn-2710/AgentDeck-iOS -f release_version=0.3.0 -f publish_release=true
+gh workflow run build-ipa.yml --repo lorizenn-2710/AgentDeck-iOS -f release_version=0.4.0 -f publish_release=true
 ```
 - Báo cáo cuối mỗi workstream:
 ```
