@@ -591,7 +591,8 @@ final class TermuxShellEngine: ObservableObject {
                 if items.isEmpty { return ("(empty)", true) }
                 if flags.contains("l") {
                     let df = DateFormatter()
-                    df.dateFormat = "MM-dd HH:mm"
+                    df.locale = Locale(identifier: "vi_VN")
+                    df.dateFormat = "dd/MM HH:mm"
                     let formatted = items.map { item in
                         let perm = item.isDirectory ? "drwxr-xr-x" : "-rw-r--r--"
                         let sizeStr = String(format: "%8lld", item.sizeBytes)
@@ -1139,18 +1140,49 @@ final class TermuxShellEngine: ObservableObject {
               \(cliName) "<prompt>"              Run autonomous coding agent with full tools
               \(cliName) --model <m> "<prompt>"  Run with a specific model override
               \(cliName) --steps <N> "<prompt>"  Override max tool-calling steps
+              \(cliName) login                   Sign in with the official account (OAuth + loopback)
               \(cliName) login <API_KEY>         Save API key securely in iOS Keychain
+              \(cliName) logout                  Remove the saved OAuth/API credential
+              \(cliName) models                  Verify the account and list available models
               \(cliName) model <model_name>      Set default model
               \(cliName) base-url <url>          Set custom API base URL
-              \(cliName) status                  Show config, key status, and session length
+              \(cliName) status                  Show config, credential status, and session length
               \(cliName) resume                  Resume the saved tool turn
               \(cliName) reset                   Clear persistent \(cliName) conversation history
             """, true)
 
         case "login":
-            guard args.count >= 2 else { return ("usage: \(cliName) login <API_KEY>", false) }
-            guard KeychainStore.shared.save(args[1], for: provider.apiKeyKeychainID) else { return ("Keychain save failed.", false) }
-            return ("Saved \(brand) API key securely in iOS Keychain.", true)
+            if args.count >= 2 {
+                guard KeychainStore.shared.save(args[1], for: provider.apiKeyKeychainID) else {
+                    return ("Không ghi được API key vào Keychain.", false)
+                }
+                provider.authMode = .apiKey
+                container.updateProvider(provider)
+                return ("Đã lưu API key \(brand) trong Keychain.", true)
+            }
+            do {
+                let tokens = try await container.authSession.signIn(provider: provider)
+                provider.authMode = .oauthPKCE
+                container.updateProvider(provider)
+                let expiry = tokens.expiresAt.map { DateFormatter.localizedString(from: $0, dateStyle: .short, timeStyle: .short) } ?? "không rõ"
+                let account = isCodex ? "ChatGPT (Codex OAuth)" : "Google (Gemini CodeGen OAuth)"
+                return ("Đã đăng nhập \(account).\nHết hạn access token: \(expiry).\nDùng `\(cliName) models` để kiểm tra tài khoản.", true)
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                return ("Đăng nhập \(brand) thất bại: \(message)", false)
+            }
+
+        case "logout":
+            container.authSession.clearOAuthTokens(for: provider)
+            provider.authMode = .apiKey
+            container.updateProvider(provider)
+            return ("Đã xóa phiên đăng nhập và API key của \(brand).", true)
+
+        case "models":
+            let probe = await container.authSession.testConnection(provider: provider)
+            guard probe.succeeded else { return ("Không kiểm tra được tài khoản: \(probe.message)", false) }
+            let list = probe.models.prefix(40).joined(separator: "\n  ")
+            return ("\(probe.message)\n  \(list.isEmpty ? "(không trả danh sách model)" : list)", true)
 
         case "model":
             guard args.count >= 2 else { return ("Current \(cliName) model: \(provider.defaultModel)", true) }
@@ -1166,13 +1198,16 @@ final class TermuxShellEngine: ObservableObject {
 
         case "status":
             let hasKey = !KeychainStore.shared.load(provider.apiKeyKeychainID).isEmpty
+            let hasOAuth = container.authSession.hasOAuthToken(for: provider)
+            let mode = provider.resolvedAuthMode == .oauthPKCE ? "OAuth (official loopback)" : "API key"
             let histCount = isCodex ? codexHistory.count : agyHistory.count
             return ("""
             CLI: \(brand)
             Provider: \(provider.name) (\(provider.kind.displayName))
             Endpoint: \(provider.baseURL)
             Model: \(provider.defaultModel)
-            API Key: \(hasKey ? "Configured in Keychain" : "NOT SET — run `\(cliName) login <KEY>`")
+            Auth mode: \(mode)
+            Credential: \(hasOAuth ? "OAuth token saved" : (hasKey ? "API key saved" : "NOT SET — run `\(cliName) login`"))
             Enabled Tools: \(agent.enabledTools.count) native + \(container.plugins.filter(\.isEnabled).count) JS plugins
             Thread Messages: \(histCount)
             """, true)

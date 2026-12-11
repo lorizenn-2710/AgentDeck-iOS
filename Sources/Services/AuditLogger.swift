@@ -18,7 +18,10 @@ final class AuditLogger: ObservableObject {
     }
 
     func log(_ category: AuditCategory, _ summary: String, detail: String = "", isError: Bool = false) {
-        let entry = AuditLogEntry(category: category, summary: summary, detail: detail, isError: isError)
+        let entry = AuditLogEntry(category: category,
+                                  summary: SecretRedactor.redact(summary),
+                                  detail: SecretRedactor.redact(detail),
+                                  isError: isError)
         entries.insert(entry, at: 0)
         if entries.count > maxEntries {
             entries = Array(entries.prefix(maxEntries))

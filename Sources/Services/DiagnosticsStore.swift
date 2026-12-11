@@ -196,11 +196,11 @@ final class DiagnosticsStore: ObservableObject {
         _ summary: String,
         detail: String = ""
     ) {
-        let clippedDetail = String(detail.prefix(6_000))
+        let clippedDetail = SecretRedactor.redact(String(detail.prefix(6_000)))
         let event = DiagnosticEvent(
             severity: severity,
             subsystem: subsystem,
-            summary: String(summary.prefix(300)),
+            summary: SecretRedactor.redact(String(summary.prefix(300))),
             detail: clippedDetail,
             appVersion: Self.appVersionLabel()
         )

@@ -17,6 +17,7 @@ enum VerifyProtocols {
         try openAI()
         try gemini()
         try policy()
+        try secrets()
         try http()
         try machO()
         try zipArchive()
@@ -152,6 +153,21 @@ enum VerifyProtocols {
         let current = ChatMessage(role: .user, content: "current")
         let turns = AgentTurnPolicy.historyTurns([prior, transient, done, current, done], before: current)
         precondition(turns == [[prior, done]])
+    }
+
+    private static func secrets() throws {
+        let openAI = "key sk-abcdefghijklmnop1234 and more"
+        precondition(SecretRedactor.redact(openAI).contains("[REDACTED_API_KEY]"))
+        precondition(!SecretRedactor.redact(openAI).contains("sk-abcdefghijklmnop1234"))
+        let gemini = "AIza" + String(repeating: "a", count: 35)
+        precondition(!SecretRedactor.redact(gemini).contains("AIza"))
+        let header = "Authorization: Bearer abcdefghijklmnop1234"
+        precondition(SecretRedactor.redact(header).contains("Bearer [REDACTED_TOKEN]"))
+        let json = #"{"api_key":"sk-abcdefghijklmnop1234"}"#
+        let redactedJSON = SecretRedactor.redact(json)
+        precondition(redactedJSON.contains("[REDACTED_API_KEY]") && !redactedJSON.contains("sk-abcdefghijklmnop1234"))
+        precondition(SecretRedactor.redact("Xin chào") == "Xin chào")
+        precondition(SecretRedactor.redact("") == "")
     }
 
     private static func http() throws {

@@ -5,7 +5,7 @@ swift_executable="${AGENTDECK_SWIFTC:-swiftc}"
 swift_files=()
 while IFS= read -r -d '' file; do swift_files+=("$file"); done < <(find Sources -name '*.swift' -print0)
 "$swift_executable" -frontend -parse "${swift_files[@]}"
-portable=(Sources/Services/{AgentStreaming,AgentTurnPolicy,DiagnosticsArchive,HTTPStaticRequest,MachOInspector,ShellSyntax,WorkspaceStore,WebPackageInstaller,WebSearchParser}.swift)
+portable=(Sources/Services/{AgentStreaming,AgentTurnPolicy,DiagnosticsArchive,HTTPStaticRequest,MachOInspector,SecretRedactor,ShellSyntax,WorkspaceStore,WebPackageInstaller,WebSearchParser}.swift)
 swift_flags=(-swift-version 5)
 if [[ "$(uname -s)" == Darwin ]]; then
   portable+=(Sources/Services/{BoundedHTTP,SQLiteInspector}.swift)
