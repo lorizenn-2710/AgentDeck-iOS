@@ -58,7 +58,7 @@ final class AppContainer: ObservableObject {
         let bio = BiometricLockService()
         let sh = TermuxShellEngine()
         let tester = SelfTestRunner(
-            workspace: ws, pythonRuntime: py, jsRuntime: js, diagnostics: diag, skills: skillService
+            workspace: ws, pythonRuntime: py, jsRuntime: js, diagnostics: diag, skills: skillService, shell: sh
         )
 
         self.workspace = ws

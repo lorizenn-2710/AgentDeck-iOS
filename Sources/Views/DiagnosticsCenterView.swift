@@ -10,6 +10,8 @@ struct DiagnosticsCenterView: View {
     @State private var severityFilter: DiagnosticSeverity? = nil
     @State private var copiedFeedback = false
     @State private var reportPath: String?
+    @State private var archiveURL: URL?
+    @State private var exportError: String?
 
     private var filteredEvents: [DiagnosticEvent] {
         diagnostics.recentEvents(severity: severityFilter, limit: 150)
@@ -19,14 +21,22 @@ struct DiagnosticsCenterView: View {
         List {
             telemetrySection
             selfTestSection
+            exportSection
             eventsSection
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Chẩn đoán & Tự kiểm tra")
+        .alert("Không xuất được nhật ký", isPresented: Binding(
+            get: { exportError != nil }, set: { if !$0 { exportError = nil } }
+        )) {
+            Button("Đóng") { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Chạy tất cả 10 bài test", systemImage: "checkmark.shield") {
+                    Button("Chạy tất cả bài test", systemImage: "checkmark.shield") {
                         Task { _ = await selfTester.runAll() }
                     }
                     Button("Chép báo cáo sửa lỗi cho AI", systemImage: "doc.on.doc") {
@@ -60,12 +70,12 @@ struct DiagnosticsCenterView: View {
     }
 
     private var selfTestSection: some View {
-        Section("Bộ tự kiểm tra 10 phân hệ trên máy") {
+        Section("Bộ tự kiểm tra theo từng tầng") {
             HStack {
                 Button {
                     Task { _ = await selfTester.runAll() }
                 } label: {
-                    Label(selfTester.isRunning ? "Đang chạy kiểm tra…" : "Chạy ngay 10 bài test", systemImage: "play.circle.fill")
+                    Label(selfTester.isRunning ? "Đang chạy kiểm tra…" : "Chạy tất cả bài test", systemImage: "play.circle.fill")
                         .font(.subheadline.weight(.semibold))
                 }
                 .disabled(selfTester.isRunning)
@@ -87,11 +97,16 @@ struct DiagnosticsCenterView: View {
 
             ForEach(selfTester.lastResults) { item in
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: item.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                        .foregroundStyle(item.passed ? appearance.accent : appearance.danger)
+                    Image(systemName: item.skipped ? "minus.circle.fill" : (item.passed ? "checkmark.circle.fill" : "xmark.octagon.fill"))
+                        .foregroundStyle(item.skipped ? Color.secondary : (item.passed ? appearance.accent : appearance.danger))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(item.name).font(.caption.weight(.semibold))
+                            if item.skipped {
+                                Text("BỎ QUA")
+                                    .font(.caption2.monospaced().bold())
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text("\(item.durationMs) ms")
                                 .font(.caption2.monospaced())
@@ -104,6 +119,29 @@ struct DiagnosticsCenterView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var exportSection: some View {
+        Section("Nhật ký lỗi & Crash") {
+            Button {
+                exportArchive()
+            } label: {
+                Label("Xuất nhật ký lỗi (.zip)", systemImage: "doc.zipper")
+                    .font(.subheadline.weight(.semibold))
+            }
+
+            if let archiveURL {
+                ShareLink(item: archiveURL) {
+                    Label("Chia sẻ tệp ZIP vừa tạo", systemImage: "square.and.arrow.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(appearance.info)
+                }
+            }
+
+            Text("Gồm sự kiện chẩn đoán, báo cáo Markdown, crash log tín hiệu, ngoại lệ chưa bắt và payload MetricKit. Tệp nằm trong AgentDeck/Diagnostics và mở được bằng Files.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -167,6 +205,16 @@ struct DiagnosticsCenterView: View {
         UIPasteboard.general.string = report.markdown
         reportPath = report.path
         copiedFeedback = true
+    }
+
+    private func exportArchive() {
+        do {
+            archiveURL = try diagnostics.exportDiagnosticsZip()
+            exportError = nil
+        } catch {
+            archiveURL = nil
+            exportError = error.localizedDescription
+        }
     }
 
     private func askAgentToDiagnose() {

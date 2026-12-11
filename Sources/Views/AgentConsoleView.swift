@@ -340,7 +340,7 @@ struct AgentConsoleView: View {
                     .foregroundStyle(.secondary)
 
                 ForEach([
-                    "Chạy run_self_test kiểm tra 10 phân hệ, đọc read_diagnostics và xuất báo cáo export_fix_report.",
+                    "Chạy run_self_test kiểm tra các tầng, đọc read_diagnostics và xuất báo cáo export_fix_report.",
                     "Viết script Python 3 thống kê các tệp trong Workspace, chạy kiểm thử và tóm tắt kết quả.",
                     "Tìm kiếm tài liệu trên web bằng web_search, mở trang đầu trong browser_control và tóm tắt.",
                     "Cài gói cowsay qua pip_install và kiểm tra chạy thử lệnh."

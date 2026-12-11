@@ -147,7 +147,7 @@ struct WorkbenchView: View {
             } label: {
                 toolRow(
                     title: "Tự kiểm & Lỗi",
-                    subtitle: "10 bài test hệ thống · Xuất báo cáo sửa lỗi",
+                    subtitle: "Tự kiểm tra theo tầng · Xuất ZIP chẩn đoán",
                     icon: "checkmark.shield.fill",
                     tint: diagnostics.errorCount > 0 ? .red : appearance.accent,
                     badge: diagnostics.errorCount > 0 ? "\(diagnostics.errorCount) LỖI" : "Ổn định"

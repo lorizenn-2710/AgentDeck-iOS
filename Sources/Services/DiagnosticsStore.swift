@@ -66,15 +66,125 @@ final class DiagnosticsStore: ObservableObject {
     private let crashFile = ".agentdeck/last_crash.json"
     private let maxEvents = 1_500
 
+    /// Visible in Files → AgentDeck → Diagnostics. Crash logs and exported ZIPs
+    /// live here so a user can retrieve them even if the app cannot launch.
+    let diagnosticsDirectory: URL
+    private let metricReporter = MetricKitReporter()
+    private var metricPayloadCount = 0
+
+    var signalCrashURL: URL { diagnosticsDirectory.appendingPathComponent("signal-crash.log") }
+    var metricsDirectoryURL: URL { diagnosticsDirectory.appendingPathComponent("metrics", isDirectory: true) }
+
     init(workspace: WorkspaceStore) {
         self.workspace = workspace
+        self.diagnosticsDirectory = workspace.rootURL.appendingPathComponent("Diagnostics", isDirectory: true)
+        try? FileManager.default.createDirectory(at: diagnosticsDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: metricsDirectoryURL, withIntermediateDirectories: true)
         if let saved = workspace.loadJSON([DiagnosticEvent].self, fileName: ringFile) {
             events = saved
         }
         let crashURL = workspace.filesRootURL.appendingPathComponent(crashFile)
         importPreviousCrashIfPresent(at: crashURL)
+        // Import before installing the handler: the handler keeps an fd to this
+        // file, and deleting it afterwards would send later writes to a removed
+        // inode instead of the file the user exports.
+        importPreviousSignalCrash()
+        CrashReporter.install(directory: diagnosticsDirectory)
         CrashBreadcrumbStorage.installHandler(at: crashURL)
+        metricReporter.store = self
+        metricReporter.start()
     }
+
+    // MARK: - Crash evidence
+
+    private func importPreviousSignalCrash() {
+        guard let raw = try? String(contentsOf: signalCrashURL, encoding: .utf8),
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let clipped = String(raw.prefix(24_000))
+        let header = clipped.components(separatedBy: .newlines).first(where: { $0.hasPrefix("signal=") })
+            ?? "fatal signal"
+        record(.fatal, .app, "Phiên trước bị dừng đột ngột (\(header))", detail: clipped)
+        try? FileManager.default.removeItem(at: signalCrashURL)
+    }
+
+    func ingestMetricDiagnostics(_ payloads: [Data]) {
+        guard !payloads.isEmpty else { return }
+        let stamp = Self.fileStamp(Date())
+        var summaries: [String] = []
+        for (index, data) in payloads.enumerated() {
+            let name = "metric-\(stamp)-\(index).json"
+            try? data.write(to: metricsDirectoryURL.appendingPathComponent(name), options: .atomic)
+            if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let counts = ["crashDiagnostics", "hangDiagnostics", "cpuExceptionDiagnostics",
+                              "diskWriteExceptionDiagnostics", "appLaunchDiagnostics"].compactMap { key -> String? in
+                    guard let items = object[key] as? [Any], !items.isEmpty else { return nil }
+                    return "\(key)=\(items.count)"
+                }
+                if !counts.isEmpty { summaries.append(counts.joined(separator: " ")) }
+            }
+        }
+        let detail = summaries.isEmpty
+            ? "Đã lưu \(payloads.count) payload MetricKit trong thư mục metrics."
+            : summaries.joined(separator: "\n")
+        record(.fatal, .app, "MetricKit báo cáo sự cố (\(payloads.count) payload)", detail: detail)
+    }
+
+    func noteMetricPayloadCount(_ count: Int) {
+        metricPayloadCount += count
+    }
+
+    // MARK: - Export
+
+    /// Builds a ZIP with the event ring, a Markdown fix report, raw crash logs
+    /// and MetricKit payloads. The returned URL can be shared to Files.
+    func exportDiagnosticsZip() throws -> URL {
+        let stamp = Self.fileStamp(Date())
+        var entries: [ZipArchive.Entry] = []
+        let now = Date()
+
+        let telemetry = deviceTelemetry()
+        if let data = try? JSONSerialization.data(withJSONObject: telemetry, options: [.prettyPrinted, .sortedKeys]) {
+            entries.append(.init(path: "telemetry.json", data: data, modified: now))
+        }
+        if let data = try? JSONEncoder.agentDeck.encode(events) {
+            entries.append(.init(path: "diagnostics.json", data: data, modified: now))
+        }
+        let report = generateFixReport(tests: [])
+        entries.append(.init(path: "fix-report.md", data: Data(report.markdown.utf8), modified: now))
+
+        if let crash = try? Data(contentsOf: signalCrashURL), !crash.isEmpty {
+            entries.append(.init(path: "crash/signal-crash.log", data: crash, modified: now))
+        }
+        let legacyCrash = workspace.filesRootURL.appendingPathComponent(crashFile)
+        if let data = try? Data(contentsOf: legacyCrash), !data.isEmpty {
+            entries.append(.init(path: "crash/uncaught-exception.json", data: data, modified: now))
+        }
+        if let metricFiles = try? FileManager.default.contentsOfDirectory(
+            at: metricsDirectoryURL, includingPropertiesForKeys: [.contentModificationDateKey]
+        ) {
+            for file in metricFiles where file.pathExtension == "json" {
+                guard let data = try? Data(contentsOf: file), data.count <= 4_000_000 else { continue }
+                let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? now
+                entries.append(.init(path: "metrics/\(file.lastPathComponent)", data: data, modified: date))
+            }
+        }
+
+        let archive = try ZipArchive.build(entries: entries)
+        guard archive.count <= 25_000_000 else { throw ZipArchive.ArchiveError.writeFailed }
+        let target = diagnosticsDirectory.appendingPathComponent("AgentDeck-diagnostics-\(stamp).zip")
+        try archive.write(to: target, options: .atomic)
+        record(.info, .app, "Đã xuất nhật ký chẩn đoán", detail: target.lastPathComponent)
+        return target
+    }
+
+    private static func fileStamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter.string(from: date)
+    }
+
 
     var errorCount: Int {
         events.filter { $0.severity == .error || $0.severity == .fatal }.count
@@ -168,7 +278,7 @@ final class DiagnosticsStore: ObservableObject {
         if !tests.isEmpty {
             lines.append("## Self-Test Results")
             for item in tests {
-                let mark = item.passed ? "PASS" : "FAIL"
+                let mark = item.skipped ? "SKIP" : (item.passed ? "PASS" : "FAIL")
                 lines.append("- [\(mark)] `\(item.name)` (\(item.durationMs) ms): \(item.detail)")
             }
             lines.append("")

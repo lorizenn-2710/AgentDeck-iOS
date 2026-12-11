@@ -286,11 +286,17 @@ final class TermuxShellEngine: ObservableObject {
     }
 
     func appendLine(_ text: String, isCommand: Bool = false, isError: Bool = false) {
-        lines.append(TerminalLine(text, isCommand: isCommand, isError: isError))
+        // A single runaway tool must not allocate unbounded terminal text.
+        let clipped = text.count > 120_000 ? String(text.prefix(120_000)) + "\n[output truncated]" : text
+        lines.append(TerminalLine(clipped, isCommand: isCommand, isError: isError))
         if lines.count > 800 {
             lines = Array(lines.suffix(650))
         }
     }
+
+    /// Upper bound for one shell line. Python runs have their own watchdog; this
+    /// bounds the whole pipeline so a wedged command cannot lock the UI forever.
+    static let commandTimeoutSeconds: Double = 150
 
     @discardableResult
     func runCommandLine(_ rawInput: String, echoToTerminal: Bool = true, ignoreREPL: Bool = false) async -> String {
@@ -312,19 +318,34 @@ final class TermuxShellEngine: ObservableObject {
         isBusy = true
         defer { isBusy = false; streamingText = "" }
 
-        let result: (String, Bool)
-        if !ignoreREPL, replMode != .shell, let container {
-            let cli = replMode == .codex ? "codex" : "agy"
-            if ["/exit", "exit", "quit"].contains(input) {
-                replMode = .shell
-                result = ("Exited \(cli).", true)
-            } else if input == "/reset" || input == "/resume" {
-                result = await runDedicatedCodingCLI(cliName: cli, args: [String(input.dropFirst())], container: container)
-            } else {
-                result = await runDedicatedCodingCLI(cliName: cli, args: ["run", input], container: container)
+        let started = Date()
+        let work = Task { @MainActor [weak self] in
+            guard let self else { return ("Shell unavailable.", false) }
+            if !ignoreREPL, self.replMode != .shell, let container = self.container {
+                let cli = self.replMode == .codex ? "codex" : "agy"
+                if ["/exit", "exit", "quit"].contains(input) {
+                    self.replMode = .shell
+                    return ("Đã thoát \(cli).", true)
+                } else if input == "/reset" || input == "/resume" {
+                    return await self.runDedicatedCodingCLI(cliName: cli, args: [String(input.dropFirst())], container: container)
+                }
+                return await self.runDedicatedCodingCLI(cliName: cli, args: ["run", input], container: container)
             }
-        } else {
-            result = await executeShell(input, agentOrigin: false)
+            return await self.executeShell(input, agentOrigin: false)
+        }
+        let watchdog = Task {
+            try? await Task.sleep(for: .seconds(Self.commandTimeoutSeconds))
+            work.cancel()
+        }
+        var result = await withTaskCancellationHandler {
+            await work.value
+        } onCancel: {
+            work.cancel()
+        }
+        watchdog.cancel()
+        if Date().timeIntervalSince(started) >= Self.commandTimeoutSeconds - 1 {
+            result.0 += "\n[Lệnh vượt quá \(Int(Self.commandTimeoutSeconds)) giây và đã bị dừng. Kiểm tra mạng hoặc chia nhỏ tác vụ.]"
+            result.1 = false
         }
         if echoToTerminal && !result.0.isEmpty { appendLine(result.0, isError: !result.1) }
         return result.0

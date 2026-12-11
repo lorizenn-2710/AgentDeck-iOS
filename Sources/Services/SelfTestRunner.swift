@@ -7,6 +7,7 @@ struct SelfTestCaseResult: Codable, Identifiable, Equatable {
     let id: String
     let name: String
     let passed: Bool
+    var skipped: Bool = false
     let durationMs: Int
     let detail: String
 }
@@ -22,19 +23,22 @@ final class SelfTestRunner: ObservableObject {
     private let jsRuntime: JavaScriptPluginRuntime
     private let diagnostics: DiagnosticsStore
     private let skills: SkillPackService
+    private let shell: TermuxShellEngine?
 
     init(
         workspace: WorkspaceStore,
         pythonRuntime: PythonRuntimeService,
         jsRuntime: JavaScriptPluginRuntime,
         diagnostics: DiagnosticsStore,
-        skills: SkillPackService
+        skills: SkillPackService,
+        shell: TermuxShellEngine? = nil
     ) {
         self.workspace = workspace
         self.pythonRuntime = pythonRuntime
         self.jsRuntime = jsRuntime
         self.diagnostics = diagnostics
         self.skills = skills
+        self.shell = shell
     }
 
     func runAll() async -> [SelfTestCaseResult] {
@@ -77,6 +81,47 @@ final class SelfTestRunner: ObservableObject {
         results.append(measure(id: "pip_runtime", name: "PyPI Site-Packages") {
             let pkgs = pythonRuntime.pipList()
             return (true, "\(pkgs.count) package(s) installed in site-packages")
+        })
+
+        results.append(await measureAsync(id: "pip_importable", name: "Trình cài đặt pip nhúng") {
+            let res = await pythonRuntime.runModule("pip", ["--version"], workingDir: workspace.filesRootURL)
+            let ok = res.exitCode == 0 && res.combinedOutput.lowercased().contains("pip")
+            return (ok, res.combinedOutput.isEmpty ? "exit=\(res.exitCode)" : String(res.combinedOutput.prefix(200)))
+        })
+
+        if let shell {
+            results.append(await measureAsync(id: "shell_pipeline", name: "Shell: pipe, chuyển hướng, &&") {
+                let name = "selftest-shell-\(UUID().uuidString.prefix(8)).txt"
+                let out = "selftest-shell-out-\(UUID().uuidString.prefix(8)).txt"
+                try workspace.writeFile(name, content: "py probe")
+                defer {
+                    try? workspace.deleteFile(name)
+                    try? workspace.deleteFile(out)
+                }
+                let command = "ls -la | grep \(name) > \(out) && cat \(out)"
+                let text = await shell.runCommandLine(command, echoToTerminal: false, ignoreREPL: true)
+                let ok = text.contains(name)
+                return (ok, text.isEmpty ? "Shell trả về rỗng." : String(text.prefix(240)))
+            })
+        } else {
+            results.append(skipped(id: "shell_pipeline", name: "Shell: pipe, chuyển hướng, &&", reason: "Shell chưa được nối vào bộ tự kiểm tra."))
+        }
+
+        results.append(await measureAsync(id: "network_tls", name: "HTTPS + CA bundle") {
+            guard let url = BoundedHTTP.url("https://example.com/", schemes: ["https"]) else {
+                return (false, "URL kiểm tra không hợp lệ.")
+            }
+            let (data, response) = try await BoundedHTTP.load(URLRequest(url: url, timeoutInterval: 15), limit: 512_000, deadline: 20)
+            let ok = (200...399).contains(response.statusCode) && !data.isEmpty
+            return (ok, "HTTP \(response.statusCode), \(data.count) byte")
+        })
+
+        results.append(measure(id: "diagnostics_zip", name: "Xuất nhật ký chẩn đoán (.zip)") {
+            let url = try diagnostics.exportDiagnosticsZip()
+            let data = try Data(contentsOf: url)
+            let ok = data.count > 22 && data.prefix(2) == Data([0x50, 0x4B])
+            try? FileManager.default.removeItem(at: url)
+            return (ok, ok ? "ZIP hợp lệ, \(data.count) byte" : "Tệp ZIP không hợp lệ.")
         })
 
         results.append(await measureAsync(id: "javascript_core", name: "JavaScriptCore Engine") {
@@ -139,14 +184,20 @@ final class SelfTestRunner: ObservableObject {
         })
 
         lastResults = results
-        let failed = results.filter { !$0.passed }
+        let failed = results.filter { !$0.passed && !$0.skipped }
+        let skippedCount = results.filter(\.skipped).count
         if failed.isEmpty {
-            diagnostics.record(.info, .selfTest, "All \(results.count) self-tests passed.")
+            let suffix = skippedCount == 0 ? "" : " (\(skippedCount) bài bỏ qua vì cần PC Bridge/SSH)"
+            diagnostics.record(.info, .selfTest, "Đạt \(results.count - skippedCount)/\(results.count) bài tự kiểm tra\(suffix).")
         } else {
             let summary = failed.map { "\($0.name): \($0.detail)" }.joined(separator: " | ")
-            diagnostics.record(.error, .selfTest, "\(failed.count)/\(results.count) self-test(s) failed", detail: summary)
+            diagnostics.record(.error, .selfTest, "\(failed.count)/\(results.count) bài tự kiểm tra thất bại", detail: summary)
         }
         return results
+    }
+
+    private func skipped(id: String, name: String, reason: String) -> SelfTestCaseResult {
+        SelfTestCaseResult(id: id, name: name, passed: false, skipped: true, durationMs: 0, detail: reason)
     }
 
     private func measure(id: String, name: String, work: () throws -> (Bool, String)) -> SelfTestCaseResult {
