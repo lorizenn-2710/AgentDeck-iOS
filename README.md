@@ -2,6 +2,34 @@
 
 AgentDeck là ứng dụng SwiftUI cho iPhone và iPad. Ứng dụng tích hợp CPython 3.13, JavaScriptCore, terminal trong Workspace, OpenAI Chat Completions và Gemini REST. Deployment target là iOS 18. Liquid Glass dùng API hệ thống từ iOS 26.
 
+## v0.2.0 — trạng thái thật
+
+Mỗi mục dưới đây tách rõ **đã kiểm tra** và **chưa kiểm chứng trên iPhone**. Trong app, Hệ thống → **Trạng thái tính năng** hiển thị cùng danh sách này.
+
+| Tính năng | Trạng thái |
+|---|---|
+| Bắt crash (signal + MetricKit), xuất ZIP chẩn đoán | Đã kiểm tra tĩnh/CI |
+| `tar`/`gzip`/`gunzip` qua CPython, chặn path escape | Đã kiểm tra tĩnh/CI |
+| ChatGPT login (OAuth Codex + loopback 1455 → API key) | Chưa kiểm chứng thiết bị |
+| Google login | Cần `GOOGLE_OAUTH_CLIENT_SECRET`; Google bắt buộc secret cho installed-app |
+| API key OpenAI/Gemini/OpenRouter/DeepSeek/Groq/xAI/Mistral/Ollama + Kiểm tra kết nối | Chưa kiểm chứng thiết bị |
+| Python 3.13 SSL/SQLite, pip wheel thuần Python | Chưa kiểm chứng thiết bị |
+| apt Debian, gcc, ffmpeg, docker | **Không thể trên iOS** — dùng SSH/PC Bridge |
+| SSH native | Chưa có trong bản này — dùng Remote Bridge HTTPS |
+| `git clone` từ mạng | Không có; `git` chỉ là snapshot cục bộ trong `.agentgit` |
+
+Không còn nút “thành công” giả: khi một tầng không chạy được, app nêu đúng tầng lỗi (Python/pip/TLS/PyPI) hoặc khóa nút và chỉ sang API key/Bridge.
+
+### Đăng nhập Google (bắt buộc cấu hình)
+
+Google từ chối PKCE-only cho client installed-app (`client_secret is missing`). Secret **không được commit** (GitHub secret scanning chặn). Chọn một cách:
+
+1. Thêm repo secret `GOOGLE_OAUTH_CLIENT_SECRET`; workflow truyền vào Info.plist khi build.
+2. Hoặc dán secret vào Hệ thống → provider Gemini → Đăng nhập tài khoản → Nâng cao (lưu Keychain).
+
+Nếu thiếu, nút đăng nhập Google bị khóa và app hướng dẫn dùng API key AI Studio.
+
+
 - **Terminal** có pipe văn bản, input/output redirection, heredoc có delimiter đặt trong dấu nháy, completion, ANSI và clipboard. Lệnh `git` quản lý snapshot Workspace trong `.agentgit`.
 - **Agent** có streaming, ảnh từ Photos, Files hoặc clipboard, Stop và Resume. Ảnh JPEG được lưu trong `Documents/AgentDeck/Attachments`. Hỗ trợ ảnh phụ thuộc model. Trong Terminal dùng `codex resume`, `agy resume` hoặc `/resume` trong REPL.
 - **Packages** quản lý wheel PyPI, profile Agent và JS plugin. Điền tên plugin trong `enabledTools` của profile để model được phép gọi. Terminal gọi được plugin đã bật bằng tên lệnh.

@@ -33,6 +33,28 @@ assert not list(root.glob('Sources/**/*.entitlements'))
 settings = (root / 'project.yml').read_text()
 assert 'CODE_SIGN_ENTITLEMENTS' not in settings
 assert 'libsqlite3.tbd' in settings
+assert 'MARKETING_VERSION: "0.2.0"' in settings
+
+swift_sources = list((root / 'Sources').rglob('*.swift'))
+assert swift_sources, 'No Swift sources found'
+for file in swift_sources:
+    text = file.read_text()
+    assert 'private var appearance' not in text, f'Use let for DeckAppearance in {file}'
+    assert not re.search(r'\b(TODO|FIXME)\b', text), f'TODO/FIXME left in {file}'
+    assert not re.search(r'GOCSPX-[A-Za-z0-9_-]{20,}', text), f'Google client secret committed in {file}'
+    assert 'CODE_SIGN_ENTITLEMENTS' not in text
+assert not list(root.glob('Sources/**/*.entitlements')), 'Unsigned build must not ship entitlements'
+assert not list(root.glob('Sources/**/*.mobileprovision'))
+
+# The Google installed-app client secret is injected at build time, never
+# committed (GitHub secret scanning blocks it and it must not live in git).
+assert info.get('AgentDeckGoogleClientSecret') == '$(GOOGLE_OAUTH_CLIENT_SECRET)'
+assert 'GOOGLE_OAUTH_CLIENT_SECRET' in settings
+for key in ('NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
+            'NSSpeechRecognitionUsageDescription', 'NSFaceIDUsageDescription',
+            'NSLocalNetworkUsageDescription'):
+    text = info.get(key, '')
+    assert any(ord(ch) > 127 for ch in text), f'{key} must be Vietnamese for the system dialog'
 
 for shell in (root / 'scripts').glob('*.sh'):
     for python in re.findall(r"python3 - <<'PY'\n(.*?)\nPY", shell.read_text(), re.S):

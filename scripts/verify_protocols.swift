@@ -19,11 +19,12 @@ enum VerifyProtocols {
         try policy()
         try http()
         try machO()
+        try zipArchive()
         #if canImport(SQLite3)
         try sqlite()
         print("SQLite read-only, WAL, identifier quoting, query limits and sidecar guards passed.")
         #endif
-        print("Shell, SSE, provider tool pairing, retry and checkpoint policy, context budgeting, HTTP headers and Mach-O fixtures passed.")
+        print("ZIP writer, shell, SSE, provider tool pairing, retry and checkpoint policy, context budgeting, HTTP headers and Mach-O fixtures passed.")
     }
 
     private static func openAI() throws {
@@ -241,6 +242,38 @@ enum VerifyProtocols {
         precondition(SQLiteInspector.tables(url: url).error != nil)
     }
     #endif
+
+    private static func zipArchive() throws {
+        precondition(ZipArchive.crc32(Data("123456789".utf8)) == 0xCBF43926)
+        let entries = [
+            ZipArchive.Entry(path: "telemetry.json", data: Data("{\"ok\":true}".utf8), modified: Date(timeIntervalSince1970: 1_700_000_000)),
+            ZipArchive.Entry(path: "crash/signal-crash.log", data: Data("signal=11".utf8), modified: Date())
+        ]
+        let archive = try ZipArchive.build(entries: entries)
+        precondition(archive.count > 100)
+        precondition(archive.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]))
+        let bytes = [UInt8](archive)
+        func u32(_ offset: Int) -> UInt32 {
+            UInt32(bytes[offset]) | (UInt32(bytes[offset + 1]) << 8) |
+            (UInt32(bytes[offset + 2]) << 16) | (UInt32(bytes[offset + 3]) << 24)
+        }
+        func u16(_ offset: Int) -> UInt16 {
+            UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
+        }
+        // Locate the End Of Central Directory record at the tail.
+        let eocd = archive.count - 22
+        precondition(u32(eocd) == 0x06054B50)
+        precondition(u16(eocd + 10) == UInt16(entries.count))
+        let centralOffset = Int(u32(eocd + 16))
+        precondition(u32(centralOffset) == 0x02014B50)
+        precondition(u16(centralOffset + 28) == UInt16(entries[0].path.utf8.count))
+        let firstLocalOffset = Int(u32(centralOffset + 42))
+        precondition(u32(firstLocalOffset) == 0x04034B50)
+        precondition(u32(firstLocalOffset + 14) == ZipArchive.crc32(entries[0].data))
+        let nameLength = Int(u16(firstLocalOffset + 26))
+        let name = String(decoding: bytes[(firstLocalOffset + 30)..<(firstLocalOffset + 30 + nameLength)], as: UTF8.self)
+        precondition(name == "telemetry.json")
+    }
 
     private static func json(_ value: String) throws -> [String: Any] {
         try AgentTurnPolicy.decode(Data(value.utf8))

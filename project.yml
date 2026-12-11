@@ -14,8 +14,8 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     # Optional: injected by CI from the repo secret; never committed.
     GOOGLE_OAUTH_CLIENT_SECRET: ""
-    MARKETING_VERSION: "3.0.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "27"
 
 packages:
   MarkdownUI:

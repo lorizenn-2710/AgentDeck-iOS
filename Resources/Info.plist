@@ -5,7 +5,7 @@
 	<key>AgentDeckGoogleClientSecret</key>
 	<string>$(GOOGLE_OAUTH_CLIENT_SECRET)</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>vi</string>
 	<key>CFBundleDisplayName</key>
 	<string>AgentDeck</string>
 	<key>CFBundleExecutable</key>
@@ -47,11 +47,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>AgentDeck uses the camera for Blackout Cam recording and AI agent capture tools.</string>
+	<string>AgentDeck dùng camera để ghi Blackout Cam và cho các công cụ chụp ảnh của trợ lý AI.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>AgentDeck uses the microphone to record audio clips and audio with video.</string>
+	<string>AgentDeck dùng micro để ghi âm và ghi âm kèm video.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>AgentDeck saves recorded videos to Photos when you choose to export or auto-save.</string>
+	<string>AgentDeck lưu video đã ghi vào Ảnh khi bạn chọn xuất hoặc tự động lưu.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -80,7 +80,7 @@
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>AgentDeck serves local web projects, browses LAN services, and connects to development servers on your network.</string>
+	<string>AgentDeck chạy dự án web cục bộ, quét dịch vụ trong mạng LAN và kết nối máy chủ phát triển trên mạng của bạn.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ssh._tcp</string>
@@ -88,9 +88,9 @@
 		<string>_smb._tcp</string>
 	</array>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>AgentDeck uses Apple Speech Recognition to transcribe audio recordings offline.</string>
+	<string>AgentDeck dùng Nhận dạng giọng nói của Apple để chép lời bản ghi âm ngay trên máy.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>AgentDeck uses Face ID or your passcode to unlock the app interface.</string>
+	<string>AgentDeck dùng Face ID hoặc mật mã để mở khóa giao diện ứng dụng.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

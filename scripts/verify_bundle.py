@@ -120,7 +120,7 @@ def verify_app(app, sdk):
     verify_macho(python, platform, compiled_archs, app)
     lib = app / 'python-stdlib'
     assert (lib / 'ssl.py').is_file() and (lib / 'sqlite3/__init__.py').is_file()
-    for resource in ('pip.whl', 'agentdeck_python.py', 'agentdeck_packages.py', 'cacert.pem'):
+    for resource in ('pip.whl', 'agentdeck_python.py', 'agentdeck_packages.py', 'agentdeck_shell.py', 'cacert.pem'):
         assert (app / resource).is_file(), resource
     assert b'BEGIN CERTIFICATE' in (app / 'cacert.pem').read_bytes()
     assert not list(lib.rglob('*.so')), 'Unconverted native module'
@@ -145,6 +145,10 @@ def verify_app(app, sdk):
         verify_macho(binary, platform, architectures, app)
         names.add(binary.name)
     assert {'_ssl', '_sqlite3', 'zlib', '_asyncio', '_hashlib'} <= names, names
+    forbidden = {'_testclinic_limited', '_testmultiphase', '_xxtestfuzz', 'xxlimited',
+                 'xxlimited_35', '_testcapi', '_testbuffer', '_testinternalcapi'}
+    assert not (forbidden & names), forbidden & names
+    assert '_posixsubprocess' not in names, 'iOS has no fork/exec; subprocess must stay absent'
     print(f'{sdk}: {len(markers)} extension frameworks verified')
 
 
