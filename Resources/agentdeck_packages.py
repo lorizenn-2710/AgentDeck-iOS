@@ -67,7 +67,38 @@ def discard_stale_modules(site):
     importlib.invalidate_caches()
 
 
+def doctor(workspace, site):
+    """Print one line per layer so a failed install names the broken tier."""
+    print('Python:', sys.version.replace('\n', ' '))
+    print('Site packages:', site, '| exists =', site.is_dir())
+    cert = os.environ.get('SSL_CERT_FILE', '(unset)')
+    print('SSL_CERT_FILE:', cert, '| exists =', Path(cert).is_file() if cert != '(unset)' else False)
+    try:
+        import ssl
+        print('OpenSSL:', ssl.OPENSSL_VERSION, '| verify_mode =', ssl.create_default_context().verify_mode)
+    except Exception as error:  # noqa: BLE001 - diagnostic surface
+        print('SSL import FAILED:', repr(error))
+        return 1
+    try:
+        import pip
+        print('pip import: OK |', getattr(pip, '__version__', 'unknown'))
+    except Exception as error:  # noqa: BLE001
+        print('pip import FAILED:', repr(error))
+        return 1
+    try:
+        import urllib.request
+        with urllib.request.urlopen('https://pypi.org/simple/pip/', timeout=12) as response:
+            response.read(1)
+        print('PyPI HTTPS: reachable')
+    except Exception as error:  # noqa: BLE001
+        print('PyPI HTTPS FAILED:', repr(error))
+        return 1
+    return 0
+
+
 def update(action, workspace, site, args):
+    if action == 'doctor':
+        return doctor(workspace, site)
     if site.is_symlink():
         raise ValueError('Package directory must be a regular directory')
     backup = site.with_name('.site-packages.previous')
@@ -95,7 +126,7 @@ def update(action, workspace, site, args):
             code = pip([
                 '--isolated', '--disable-pip-version-check', '--no-input',
                 'install', '--only-binary=:all:', '--platform=any', '--no-compile',
-                '--progress-bar=off', '--no-cache-dir', '--timeout=12',
+                '--no-warn-script-location', '--progress-bar=off', '--no-cache-dir', '--timeout=20',
                 '--cert', os.environ['SSL_CERT_FILE'], '--target', str(target), *requested,
             ])
             if code:

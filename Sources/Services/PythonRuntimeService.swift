@@ -104,7 +104,31 @@ final class PythonRuntimeService: @unchecked Sendable {
         guard !specs.isEmpty else {
             return PythonRunResult(stdout: "", stderr: "Usage: pip install <requirements> or pip install -r <file>", exitCode: 2)
         }
-        return await runPackageManager("install", args: specs, workingDir: workingDir)
+        let result = await runPackageManager("install", args: specs, workingDir: workingDir)
+        guard result.exitCode != 0 else { return result }
+        // On failure, run the layered doctor so the user sees whether the
+        // problem is pip itself, TLS, the CA file, or PyPI reachability.
+        let doctor = await runPackageManager("doctor", args: [], workingDir: workingDir)
+        return PythonRunResult(
+            stdout: result.combinedOutput + "\n— Chẩn đoán pip —\n" + doctor.combinedOutput,
+            stderr: "",
+            exitCode: result.exitCode
+        )
+    }
+
+    func packageDoctor() async -> PythonRunResult {
+        await runPackageManager("doctor", args: [])
+    }
+
+    /// tar/gzip run inside embedded CPython because iOS cannot exec binaries.
+    func runShellTool(_ tool: String, args: [String], workingDir: URL) async -> PythonRunResult? {
+        guard let program = Bundle.main.url(forResource: "agentdeck_shell", withExtension: "py") else {
+            return nil
+        }
+        return await execute(
+            mode: "file", payload: program.path, workingDir: workingDir,
+            argv: [program.path, tool] + args, timeout: 120
+        )
     }
 
     private func runPackageManager(_ action: String, args: [String], workingDir: URL? = nil) async -> PythonRunResult {
