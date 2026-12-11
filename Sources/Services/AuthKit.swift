@@ -42,6 +42,7 @@ struct OAuthPreset {
     let scopes: String
     let redirectPath: String
     let preferredPort: UInt16?
+    let fallbackPort: UInt16?
     let extraAuthorizeParameters: [(String, String)]
     /// OpenAI returns an OAuth grant; a second token exchange converts the
     /// id_token into an `sk-...` API key that api.openai.com accepts.
@@ -77,6 +78,7 @@ enum OAuthPresets {
         scopes: "openid profile email offline_access api.connectors.read api.connectors.invoke",
         redirectPath: "/auth/callback",
         preferredPort: 1455,
+        fallbackPort: 1457,
         extraAuthorizeParameters: [
             ("id_token_add_organizations", "true"),
             ("codex_cli_simplified_flow", "true"),
@@ -98,6 +100,7 @@ enum OAuthPresets {
         scopes: "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile",
         redirectPath: "/oauth2callback",
         preferredPort: nil,
+        fallbackPort: nil,
         extraAuthorizeParameters: [
             ("access_type", "offline"),
             ("prompt", "consent")
@@ -108,8 +111,8 @@ enum OAuthPresets {
 
     static func preset(for providerID: String) -> OAuthPreset? {
         switch providerID {
-        case "openai": return .openAI
-        case "gemini": return .google
+        case "openai": return OAuthPresets.openAI
+        case "gemini": return OAuthPresets.google
         default: return nil
         }
     }
@@ -172,7 +175,7 @@ final class LoopbackOAuthServer: @unchecked Sendable {
     private var readyContinuation: CheckedContinuation<UInt16, Error>?
     private var codeContinuation: CheckedContinuation<String, Error>?
     private var pendingResult: Result<String, Error>?
-    private var usedFallbackPort = false
+    private var remainingPorts: [NWEndpoint.Port] = []
     private var closed = false
 
     init(path: String, expectedState: String) {
@@ -180,21 +183,36 @@ final class LoopbackOAuthServer: @unchecked Sendable {
         self.expectedState = expectedState
     }
 
-    func start(preferredPort: UInt16?) async throws -> UInt16 {
+    func start(preferredPort: UInt16?, fallbackPort: UInt16?) async throws -> UInt16 {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 self.readyContinuation = continuation
-                self.startLocked(preferredPort: preferredPort)
+                var ports: [NWEndpoint.Port] = []
+                if let preferredPort, let port = NWEndpoint.Port(rawValue: preferredPort) {
+                    ports.append(port)
+                }
+                if let fallbackPort, let port = NWEndpoint.Port(rawValue: fallbackPort) {
+                    ports.append(port)
+                }
+                // OpenAI allow-lists 1455/1457; only use an ephemeral port after
+                // those fail. Google accepts any loopback port.
+                ports.append(.any)
+                self.remainingPorts = ports
+                self.openNextPort()
             }
         }
     }
 
-    private func startLocked(preferredPort: UInt16?) {
-        if let preferredPort, let port = NWEndpoint.Port(rawValue: preferredPort), openListener(port: port) {
+    private func openNextPort() {
+        guard !remainingPorts.isEmpty else {
+            if let ready = readyContinuation {
+                readyContinuation = nil
+                ready.resume(throwing: OAuthError.sessionUnavailable)
+            }
             return
         }
-        usedFallbackPort = true
-        _ = openListener(port: .any)
+        let port = remainingPorts.removeFirst()
+        if !openListener(port: port) { openNextPort() }
     }
 
     private func openListener(port: NWEndpoint.Port) -> Bool {
@@ -226,18 +244,18 @@ final class LoopbackOAuthServer: @unchecked Sendable {
                 continuation.resume(returning: port)
             }
         case .failed(let error):
-            // A busy 1455 (another Codex CLI is running) falls back to an
-            // ephemeral port exactly once.
-            if !usedFallbackPort {
-                usedFallbackPort = true
-                listener?.cancel()
-                listener = nil
-                _ = openListener(port: .any)
-                return
+            // A busy 1455 (another Codex CLI is running) rotates to 1457 and
+            // then to an ephemeral port.
+            listener?.stateUpdateHandler = nil
+            listener?.cancel()
+            listener = nil
+            if remainingPorts.isEmpty {
+                fail(.failure(error))
+            } else {
+                openNextPort()
             }
-            fail(.failure(error))
         case .cancelled:
-            fail(.failure(OAuthError.cancelled))
+            if remainingPorts.isEmpty { fail(.failure(OAuthError.cancelled)) }
         default:
             break
         }
@@ -453,7 +471,7 @@ final class AuthKit: NSObject, ObservableObject, ASWebAuthenticationPresentation
         let server = LoopbackOAuthServer(path: preset.redirectPath, expectedState: state)
 
         do {
-            let port = try await server.start(preferredPort: preset.preferredPort)
+            let port = try await server.start(preferredPort: preset.preferredPort, fallbackPort: preset.fallbackPort)
             let redirectURI = "http://127.0.0.1:\(port)\(preset.redirectPath)"
             let authURL = try buildAuthorizeURL(
                 preset: preset,
@@ -805,7 +823,7 @@ final class AuthKit: NSObject, ObservableObject, ASWebAuthenticationPresentation
             if let apiKey, !apiKey.isEmpty {
                 guard KeychainStore.shared.save(apiKey, for: provider.apiKeyKeychainID) else { throw OAuthError.keychainWrite }
             } else if let idToken, !idToken.isEmpty {
-                let key = try await exchangeAPIKey(idToken: idToken, preset: .openAI)
+                let key = try await exchangeAPIKey(idToken: idToken, preset: OAuthPresets.openAI)
                 guard KeychainStore.shared.save(key, for: provider.apiKeyKeychainID) else { throw OAuthError.keychainWrite }
                 apiKey = key
             }
@@ -879,7 +897,7 @@ final class AuthKit: NSObject, ObservableObject, ASWebAuthenticationPresentation
         let json = try await postForm(form, to: oauth.tokenURL)
         var tokens = try tokens(from: json)
         if provider.id == "openai", let idToken = tokens.idToken {
-            tokens.apiKey = try await exchangeAPIKey(idToken: idToken, preset: .openAI)
+            tokens.apiKey = try await exchangeAPIKey(idToken: idToken, preset: OAuthPresets.openAI)
             _ = KeychainStore.shared.save(tokens.apiKey ?? "", for: provider.apiKeyKeychainID)
         }
         try save(tokens, for: provider)

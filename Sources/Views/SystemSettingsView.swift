@@ -19,6 +19,13 @@ struct SystemSettingsView: View {
         NavigationStack {
             List {
                 providersSection
+                Section {
+                    NavigationLink {
+                        CapabilityMatrixView()
+                    } label: {
+                        Label("Trạng thái tính năng (chạy thật / cần Bridge)", systemImage: "checklist")
+                    }
+                }
                 environmentSection
                 securityAndPreferencesSection
                 githubPatSection
@@ -261,7 +268,7 @@ struct ProviderEditSheet: View {
                                 if let status = authSession.lastStatus {
                                     Text(status)
                                         .font(.caption2)
-                                        .foregroundStyle(authSession.lastError == nil ? .secondary : .red)
+                                        .foregroundStyle(authSession.lastError == nil ? Color.secondary : Color.red)
                                 }
                                 if authSession.hasOAuthToken(for: provider) {
                                     Button("Đăng xuất khỏi \(preset.displayName)", role: .destructive) {
