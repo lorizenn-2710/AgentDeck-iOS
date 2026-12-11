@@ -6,6 +6,7 @@ struct RootTabView: View {
     @EnvironmentObject private var biometrics: BiometricLockService
     @EnvironmentObject private var connectivity: ConnectivityMonitor
     @ObservedObject var approval: AgentApproval
+    @AppStorage("deckOnboardingDone") private var onboardingDone = false
     private let appearance = DeckAppearance()
 
     init(approval: AgentApproval) { self.approval = approval }
@@ -74,6 +75,12 @@ struct RootTabView: View {
         }
         .sheet(isPresented: $container.showCommandPalette) {
             CommandPaletteView()
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { !onboardingDone },
+            set: { onboardingDone = $0 }
+        )) {
+            OnboardingView()
         }
         .sheet(item: Binding(get: { approval.request }, set: { if $0 == nil { approval.resolve(false) } })) { request in
             NavigationStack {
